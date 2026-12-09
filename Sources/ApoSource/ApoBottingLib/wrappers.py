@@ -2320,6 +2320,7 @@ def CreateParty(
     poll_interval_ms: int = 100,
     aftercast_ms: int = 250,
     log: bool = False,
+    leave_first: bool = True,
 ) -> BehaviorTree:
     hero_ids = list(hero_ids or [])
     henchman_ids = list(henchman_ids or [])
@@ -2362,7 +2363,7 @@ def CreateParty(
         from Py4GWCoreLib.routines_src.behaviourtrees_src.shared import _account_emails_on_same_map_as_local
         return len(_account_emails_on_same_map_as_local(include_self=True)) > 1
 
-    children: list[BehaviorTree | BehaviorTree.Node] = [LeaveParty()]
+    children: list[BehaviorTree | BehaviorTree.Node] = [LeaveParty()] if leave_first else []
     if multibox_invite:
         children.append(_conditional_log_subtree("LogSummoningAccountsIfNeeded", "summoning accounts", _need_summon_accounts))
         children.append(_conditional_tree_subtree(
