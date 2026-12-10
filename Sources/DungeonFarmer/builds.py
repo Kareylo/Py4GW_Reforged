@@ -14,3 +14,17 @@ PLAYER_TEMPLATES = {
     'Paragon': 'OQijIymM6Q7iXTlTVTtlDgMT1YA',
     'Dervish': 'OgijIyrM7Q7iXTlTVTtl0gMT8XA',
 }
+
+# Frostmaw's Burrows and Heart of the Shiverpeaks.
+SHIVERPEAKS_PLAYER_TEMPLATES = {
+    'Warrior': 'OQgjENVsIT7iXTlTVT3k0gMTcFA',
+    'Ranger': 'OggicxiMtLeNVOVNdTOAyMVcAA',
+    'Monk': 'Owgj4wQjIT7iXTlTVT2kDgMT3DA',
+    'Necromancer': 'OAhjYMHsIT7iXTlTVT2kDgMT7BA',
+    'Mesmer': 'OQhjAMCsIT7iXTlTVT3kDgMTNBA',
+    'Elementalist': 'OghjkwMjIT7iXTlTVT2kDgMTwCA',
+    'Assassin': 'Owhi8xiMtLeNVOVNdTOAyMFBBA',
+    'Ritualist': 'OACjAyiM5Q7iXTlTVT3kDgMTQTA',
+    'Paragon': 'OQijIymM6Q7iXTlTVT3kDgMT1YA',
+    'Dervish': 'OgijIyrM7Q7iXTlTVT3k0gMT8XA',
+}

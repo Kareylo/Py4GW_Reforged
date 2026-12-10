@@ -20,8 +20,10 @@ import PySystem
 from Py4GWCoreLib import GLOBAL_CACHE
 from Py4GWCoreLib.Agent import Agent
 from Py4GWCoreLib.AgentArray import AgentArray
+from Py4GWCoreLib.BottingTree import BottingTree
 from Py4GWCoreLib.enums_src.GameData_enums import Range
 from Py4GWCoreLib.enums_src.Hero_enums import HeroType
+from Py4GWCoreLib.enums_src.Model_enums import SpiritModelID
 from Py4GWCoreLib.enums_src.Multiboxing_enums import SharedCommandType
 from Py4GWCoreLib.Map import Map
 from Py4GWCoreLib.Party import Party
@@ -65,6 +67,10 @@ CHEST_TIMEOUT_MS = 60_000
 QUEST_GIVER_TIMEOUT_MS = 30_000
 PULL_RADIUS = 900.0
 PULL_TIMEOUT_MS = 15_000
+FROZEN_SOIL_RADIUS = Range.Spirit.value
+CALL_SPIRIT_INTERVAL_MS = 2_000
+HERO_CROSSING_TIMEOUT_MS = 15_000
+HERO_CROSSED_RADIUS = 200.0
 
 # Skills of the Ritualist build, cast ahead of traps and big fights.
 SHELTER = 982
@@ -140,9 +146,16 @@ def flag_heroes_at(point: Point) -> BehaviorTree:
     return BehaviorTree(BehaviorTree.ActionNode(name='FlagHeroes', action_fn=_request))
 
 
+def _clear_single_hero_flags() -> None:
+    """Lift the flags placed with `BT.FlagHero`; lifting the flag of the whole team leaves them."""
+    for position in range(1, int(Party.GetHeroCount() or 0) + 1):
+        Party.Heroes.UnflagHero(position)
+
+
 def unflag_heroes() -> BehaviorTree:
     def _request() -> BehaviorTree.NodeState:
         CONTEXT.hero_flag = None
+        _clear_single_hero_flags()
         return _State.SUCCESS
 
     return BT.Sequence(
@@ -154,27 +167,83 @@ def unflag_heroes() -> BehaviorTree:
     )
 
 
+def hold_fire() -> BehaviorTree:
+    """Keep the player from walking off to fight or to loot, until `BottingTree.EnableCombatTree` and `resume_looting`."""
+
+    def _pause_looting(node: BehaviorTree.Node) -> BehaviorTree.NodeState:
+        # A request not handled yet says more than the state it is about to change.
+        if node.blackboard.get('looting_enabled_request', node.blackboard.get('looting_enabled', True)):
+            CONTEXT.looting_paused = True
+            node.blackboard['looting_enabled_request'] = False
+        return _State.SUCCESS
+
+    return BT.Sequence(
+        name='Hold Fire',
+        children=[
+            BottingTree.DisableCombatTree(),
+            BehaviorTree(BehaviorTree.ActionNode(name='PauseLooting', action_fn=_pause_looting)),
+        ],
+    )
+
+
+def resume_looting() -> BehaviorTree:
+    """Turn looting back on if `hold_fire` turned it off."""
+
+    def _resume(node: BehaviorTree.Node) -> BehaviorTree.NodeState:
+        if CONTEXT.looting_paused:
+            CONTEXT.looting_paused = False
+            node.blackboard['looting_enabled_request'] = True
+        return _State.SUCCESS
+
+    return BehaviorTree(BehaviorTree.ActionNode(name='ResumeLooting', action_fn=_resume))
+
+
+def _spirit_blocking_revival() -> int:
+    """The Frozen Soil that keeps the heroes from reviving the player, once no enemy is left around."""
+    spirit = Routines.Agents.GetNearestAliveAgentByModelID(SpiritModelID.FROZEN_SOIL.value, FROZEN_SOIL_RADIUS)
+    if not spirit:
+        return 0
+    enemies = AgentArray.Filter.ByDistance(AgentArray.GetEnemyArray(), Player.GetXY(), PULL_RADIUS)
+    return 0 if any(enemy != spirit and Agent.IsAlive(enemy) for enemy in enemies) else spirit
+
+
 def hero_flag_service() -> BehaviorTree:
     """Keep the heroes where the running step wants them, except during a battle.
 
     A flagged hero holds its ground while the player fights out of reach, so the
     flag is lifted when a battle starts and put back once it has stayed quiet.
+    When the player dies, the heroes are freed to revive them, and sent to the
+    Frozen Soil spirit first if there is one: nobody can be revived near it.
     """
     applied: Point | None = None
     last_fight_ms: int | None = None
+    last_call_ms = 0
+    was_dead = False
 
     def _tick(node: BehaviorTree.Node) -> BehaviorTree.NodeState:
-        nonlocal applied, last_fight_ms
+        nonlocal applied, last_fight_ms, last_call_ms, was_dead
         if not Map.IsMapReady() or not Map.IsExplorable():
             applied = None
             last_fight_ms = None
+            was_dead = False
             return _State.RUNNING
         now = int(Utils.GetBaseTimestamp())
+        dead = Agent.IsDead(Player.GetAgentID())
+        if dead and not was_dead:
+            _clear_single_hero_flags()
+        was_dead = dead
         # COMBAT_ACTIVE drops when the player dies, but the battle is not over for the heroes.
-        if node.blackboard.get('COMBAT_ACTIVE', False) or Agent.IsDead(Player.GetAgentID()):
+        if node.blackboard.get('COMBAT_ACTIVE', False) or dead:
             last_fight_ms = now
         fighting = last_fight_ms is not None and now - last_fight_ms < BATTLE_OVER_AFTER_MS
         wanted = None if fighting else CONTEXT.hero_flag
+        spirit = _spirit_blocking_revival() if dead else 0
+        if spirit:
+            wanted = Agent.GetXY(spirit)
+            # A single call can be missed, and the heroes then stand idle next to the spirit.
+            if now - last_call_ms >= CALL_SPIRIT_INTERVAL_MS:
+                Player.CallTarget(spirit)
+                last_call_ms = now
         if wanted == applied:
             return _State.RUNNING
         if wanted is None:
@@ -197,7 +266,9 @@ def on_map(dungeon: Dungeon, map_id: int, name: str, children: Sequence[Behavior
     def _resolve(_node: BehaviorTree.Node) -> BehaviorTree:
         current_map = int(Map.GetMapID() or 0)
         if current_map == map_id:
-            return BT.Sequence(name=name, children=[unflag_heroes(), *children])
+            # A step cut short by a wipe can leave flags, and fighting and looting off.
+            cleanup = [unflag_heroes(), BottingTree.EnableCombatTree(), resume_looting()]
+            return BT.Sequence(name=name, children=[*cleanup, *children])
         route = dungeon.route_map_ids
         if current_map in route and route.index(current_map) > route.index(map_id):
             return BT.Succeeder(f'{name} already passed')
@@ -606,6 +677,59 @@ def cross_jets(landing: Point) -> BehaviorTree:
     )
 
 
+def cross_one_by_one(start: Point, landing: Point) -> BehaviorTree:
+    """Cross the path of a rolling snowball: the player first, then one hero at a time.
+
+    A snowball can kill everyone it hits, so the party must never stand in its way together.
+    The player does not fight or loot meanwhile, as either can lead back into its path. Looting
+    stays off afterwards: call `resume_looting` once the party is out of reach of the path.
+    """
+
+    def _has_crossed(position: int) -> BehaviorTree.NodeState:
+        hero = int(Party.Heroes.GetHeroAgentIDByPartyPosition(position) or 0)
+        crossed = not hero or Agent.IsDead(hero) or Utils.Distance(Agent.GetXY(hero), landing) <= HERO_CROSSED_RADIUS
+        return _State.SUCCESS if crossed else _State.RUNNING
+
+    def _bring_hero(position: int) -> BehaviorTree:
+        return best_effort(
+            'Bring Hero',
+            BT.Sequence(
+                name=f'Hero {position} Crosses',
+                children=[
+                    BT.FlagHero(position, landing[0], landing[1]),
+                    BehaviorTree(
+                        BehaviorTree.WaitUntilNode(
+                            name='WaitForHero',
+                            condition_fn=lambda: _has_crossed(position),
+                            throttle_interval_ms=100,
+                            timeout_ms=HERO_CROSSING_TIMEOUT_MS,
+                        )
+                    ),
+                ],
+            ),
+            f'Hero {position} did not cross in time; calling the next one.',
+        )
+
+    def _cross(_node: BehaviorTree.Node) -> BehaviorTree:
+        positions = range(1, int(Party.GetHeroCount() or 0) + 1)
+        return BT.Sequence(
+            name='Cross One By One',
+            children=[
+                hold_fire(),
+                unflag_heroes(),
+                # Flags of their own, so that each hero can be called separately.
+                *[BT.FlagHero(position, start[0], start[1]) for position in positions],
+                BT.Wait(2000),
+                BT.Move(landing, pause_on_combat=False, tolerance=100.0, avoid_obstacles=False),
+                *[_bring_hero(position) for position in positions],
+                unflag_heroes(),
+                BottingTree.EnableCombatTree(),
+            ],
+        )
+
+    return BT.Subtree('Cross One By One (current heroes)', _cross)
+
+
 def collect_key(model_id: int, wait_ms: int) -> BehaviorTree:
     """Pick up a dungeon key lying around, giving a fresh drop `wait_ms` to appear.
 
@@ -829,7 +953,7 @@ def hunt(model_id: int, timeout_ms: int) -> BehaviorTree:
 
 
 def record_result(dungeon: Dungeon) -> BehaviorTree:
-    """Count the run as successful when the quest is done, before its reward is taken."""
+    """Count the run as successful when the quest is done, whether its reward is taken yet or not."""
 
     def _succeed() -> BehaviorTree.NodeState:
         CONTEXT.stats.succeed()
@@ -841,7 +965,10 @@ def record_result(dungeon: Dungeon) -> BehaviorTree:
         BT.Sequence(
             name='Record Success',
             children=[
-                _quest_is_done(dungeon),
+                BT.Selector(
+                    name='Quest Done Or Handed In',
+                    children=[_quest_is_done(dungeon), BT.IsQuestState(dungeon.quest_id, 'missing')],
+                ),
                 BehaviorTree(BehaviorTree.ActionNode(name='RecordSuccess', action_fn=_succeed)),
             ],
         ),
@@ -936,13 +1063,12 @@ def collect_rewards(dungeon: Dungeon, npc_model_id: int, dialog_id: int, chest_g
                 BT.WaitForQuestState(dungeon.quest_id, 'complete', timeout_ms=10_000),
                 'The dungeon quest is still not complete.',
             ),
-            record_result(dungeon),
             best_effort(
                 'Quest Reward',
                 BT.Sequence(
                     name='Take Quest Reward',
                     children=[
-                        BT.IsQuestState(dungeon.quest_id, 'complete'),
+                        # Asked for even if the quest is not shown as complete: Cold Vengeance never was.
                         # The quest giver follows the party and can still be on the way.
                         BehaviorTree(
                             BehaviorTree.WaitUntilNode(
@@ -953,11 +1079,12 @@ def collect_rewards(dungeon: Dungeon, npc_model_id: int, dialog_id: int, chest_g
                             )
                         ),
                         BT.MoveAndDialogByModelID(npc_model_id, dialog_id),
-                        BT.Wait(1000),
+                        BT.WaitForQuestState(dungeon.quest_id, 'missing', timeout_ms=5000),
                     ],
                 ),
-                'Quest reward skipped.',
+                'The quest reward could not be taken.',
             ),
+            record_result(dungeon),
             loot_end_chest(chest_gadget_id),
         ],
     )
