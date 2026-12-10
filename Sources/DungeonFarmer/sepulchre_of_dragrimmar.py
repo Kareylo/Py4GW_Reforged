@@ -9,12 +9,12 @@ from Py4GWCoreLib.enums_src.Hero_enums import HeroType
 from Py4GWCoreLib.enums_src.Model_enums import AgentModelID
 from Py4GWCoreLib.enums_src.Model_enums import GadgetModelID
 from Py4GWCoreLib.enums_src.Title_enums import TitleID
-from Py4GWCoreLib.Map import Map
 from Py4GWCoreLib.py4gwcorelib_src.BehaviorTree import BehaviorTree
 from Py4GWCoreLib.routines_src.BehaviourTrees import BT as CoreBT
 from Sources.ApoSource.ApoBottingLib import wrappers as BT
 
 from . import steps
+from .builds import PLAYER_TEMPLATES
 from .model import HERO_FIGHT
 from .model import Dungeon
 from .model import HeroBuild
@@ -31,10 +31,6 @@ QUEST_ACCEPT_DIALOG = 0x832901
 QUEST_REWARD_DIALOG = 0x832907
 OUTRUNNER_REMLOK_MODEL = AgentModelID.OUTRUNNER_REMLOK.value
 DRAGRIMMAR_CHEST_GADGET = GadgetModelID.CHEST_DUNGEON_SEPULCHRE_OF_DRAGRIMMAR.value
-
-SHELTER = 982
-DISPLACEMENT = 1249
-UNION = 911
 
 TOWN_EXIT: list[Point] = [(12448.28, 23344.72), (10103.63, 23900.82), (8832.0, 23870.0)]
 
@@ -67,9 +63,6 @@ L2_ARENA_SHRINE: Point = (5277.83, -16159.95)
 BOSS_LOOP: list[Point] = [(7080.99, -18992.91), (7213.55, -19100.57)]
 CHEST_RADIUS = 4000.0
 
-JET_CYCLE_MS = 20_000
-JET_SAFE_OFFSET_MS = 1_500
-JET_WINDOW_MS = 500
 REVIVED_AT_SHRINE_RADIUS = 1500.0
 
 HEROES = (
@@ -82,58 +75,6 @@ HEROES = (
     HeroBuild(HeroType.Razah.value, 'OQlkAkC8QZizJQD0EGCmuMQNeHD', HERO_FIGHT),
 )
 
-PLAYER_TEMPLATES = {
-    'Warrior': 'OQgjENVsIT7iXTlTVTtl0gMTcFA',
-    'Ranger': 'OggicxiMtLeNVOVN1WOAyMVcAA',
-    'Monk': 'Owgj4wQjIT7iXTlTVTtlDgMT3DA',
-    'Necromancer': 'OAhjYMHsIT7iXTlTVTtlDgMT7BA',
-    'Mesmer': 'OQhjAMCsIT7iXTlTVTtlDgMTNBA',
-    'Elementalist': 'OghjkwMjIT7iXTlTVTtlDgMTwCA',
-    'Assassin': 'Owhi8xiMtLeNVOVN1WOAyMFBBA',
-    'Ritualist': 'OACjAyiM5Q7iXTlTVTtlDgMTQTA',
-    'Paragon': 'OQijIymM6Q7iXTlTVTtlDgMT1YA',
-    'Dervish': 'OgijIyrM7Q7iXTlTVTtl0gMT8XA',
-}
-
-
-# region Ice jets
-
-
-def jets_are_safe(instance_uptime_ms: int) -> bool:
-    """The jets follow the instance clock: each 20 s cycle is safe to enter 1.5 s in."""
-    return (instance_uptime_ms - JET_SAFE_OFFSET_MS) % JET_CYCLE_MS < JET_WINDOW_MS
-
-
-def _wait_for_jets() -> BehaviorTree:
-    def _safe() -> BehaviorTree.NodeState:
-        safe = jets_are_safe(int(Map.GetInstanceUptime()))
-        return BehaviorTree.NodeState.SUCCESS if safe else BehaviorTree.NodeState.RUNNING
-
-    return BehaviorTree(
-        BehaviorTree.WaitUntilNode(name='WaitForIceJets', condition_fn=_safe, throttle_interval_ms=50),
-    )
-
-
-def _cross_jets(landing: Point) -> BehaviorTree:
-    """Dash through the jets with the heroes, without stopping to fight, then clear the far side."""
-    return BT.Sequence(
-        name='Cross Ice Jets',
-        children=[
-            _wait_for_jets(),
-            steps.flag_heroes_at(landing),
-            BT.Move(landing, pause_on_combat=False, tolerance=100.0, avoid_obstacles=False),
-            steps.unflag_heroes(),
-            steps.fight_along([landing], 'Clear After Ice Jets'),
-        ],
-    )
-
-
-def _protective_spirits(interval_ms: int) -> BehaviorTree:
-    return steps.cast_hero_skills(HeroType.Xandra.value, (SHELTER, DISPLACEMENT, UNION), interval_ms)
-
-
-# endregion
-
 
 # region Level 1
 
@@ -144,13 +85,13 @@ def _strength_and_first_jets() -> list[BehaviorTree]:
         steps.stand_on_plate(PROOF_OF_STRENGTH, hold_ms=1500),
         steps.fight_along([(-6513.14, -14135.96), (-6441.54, -11211.19)], 'To First Ice Jets'),
         BT.Wait(3000),
-        _protective_spirits(interval_ms=1000),
-        _cross_jets((-5965.81, -10139.52)),
+        steps.protective_spirits(interval_ms=1000),
+        steps.cross_jets((-5965.81, -10139.52)),
         steps.fight_along(
             [(-4825.55, -8184.08), (-3700.24, -7580.34), (-1907.58, -7227.20), (-409.38, -5862.40)],
             'To Second Ice Jets',
         ),
-        _cross_jets((929.52, -5739.59)),
+        steps.cross_jets((929.52, -5739.59)),
         steps.fight_along([(1726.21, -4467.45), (-109.0, -2543.0)], 'To Middle Shrine'),
         steps.visit_beacon(L1_MID_SHRINE, OUTRUNNER_REMLOK_MODEL),
     ]
@@ -183,14 +124,14 @@ def _proof_of_duty() -> list[BehaviorTree]:
 
     return [
         BT.Subtree('Approach Duty Ice Jets', _approach),
-        _cross_jets((7535.35, -6084.06)),
+        steps.cross_jets((7535.35, -6084.06)),
         steps.fight_along(
             [(7614.77, -6581.47), (7739.27, -9640.60), (6188.27, -11896.93), DUTY_HERO_SPOT],
             'To Proof Of Duty',
         ),
         BT.Move(DUTY_PLAYER_SPOT, tolerance=100.0, avoid_obstacles=False),
         steps.flag_heroes_at(DUTY_HERO_SPOT),
-        _wait_for_jets(),
+        steps.wait_for_jets(),
         steps.stand_on_plate(PROOF_OF_DUTY, hold_ms=0),
         BT.Move(DUTY_HERO_SPOT, pause_on_combat=False, avoid_obstacles=False),
         steps.unflag_heroes(),
@@ -208,7 +149,7 @@ def _leave_level_1() -> list[BehaviorTree]:
                     [(6188.27, -11896.93), (7739.27, -9640.60), (7614.77, -6581.47), (7453.27, -5924.77)],
                     'Back To Ice Jets',
                 ),
-                _cross_jets((7065.36, -5021.38)),
+                steps.cross_jets((7065.36, -5021.38)),
                 steps.fight_along([(7201.59, -4144.49)], 'Leave Ice Jets'),
             ],
         )
@@ -220,7 +161,7 @@ def _leave_level_1() -> list[BehaviorTree]:
             [(13312.74, -881.14), (15055.97, -1794.87), (16291.25, -2787.01)], 'Exit Corridor', flag_heroes=True
         ),
         BT.Wait(3000),
-        _protective_spirits(interval_ms=2000),
+        steps.protective_spirits(interval_ms=2000),
         steps.fight_along([(17559.75, -3197.61), (19071.94, -3506.61)], 'To Level 2 Portal', flag_heroes=True),
         steps.unflag_heroes(),
         BT.MoveAndExitMap(L1_EXIT, target_map_id=LEVEL_2),

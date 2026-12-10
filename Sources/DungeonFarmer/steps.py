@@ -11,6 +11,7 @@ failure, the *current named step* is restarted. Two rules follow for dungeons:
 
 from __future__ import annotations
 
+import math
 from collections.abc import Sequence
 
 import PySystem
@@ -18,6 +19,7 @@ import PySystem
 from Py4GWCoreLib import GLOBAL_CACHE
 from Py4GWCoreLib.Agent import Agent
 from Py4GWCoreLib.AgentArray import AgentArray
+from Py4GWCoreLib.enums_src.Hero_enums import HeroType
 from Py4GWCoreLib.enums_src.Multiboxing_enums import SharedCommandType
 from Py4GWCoreLib.Map import Map
 from Py4GWCoreLib.Party import Party
@@ -35,6 +37,7 @@ from .model import Step
 MODULE_NAME = 'Dungeon Farmer'
 TOWN_STEP = 'Prepare In Town'
 FATAL_MESSAGE_KEY = 'dungeon_farmer_fatal_message'
+EYE_OF_THE_NORTH = 642
 
 DELDRIMOR_BLESSING_DIALOG = 0x84
 # Dwarven Raider, every rank, and its Veteran version.
@@ -48,6 +51,23 @@ PLATE_ORDER_INTERVAL_MS = 750
 BEACON_APPROACH = 300.0
 BEACON_TALK_RANGE = 200.0
 BATTLE_OVER_AFTER_MS = 1500
+KEY_SEARCH_RADIUS = 4000.0
+LOCK_SEARCH_RADIUS = 1500.0
+CHEST_SEARCH_RADIUS = 4000.0
+CHEST_LOOT_RADIUS = 1000.0
+CHEST_SIDE_STEP = 200.0
+CHEST_ORDER_INTERVAL_MS = 1500
+CHEST_TIMEOUT_MS = 60_000
+
+# Skills of the Ritualist build, cast ahead of traps and big fights.
+SHELTER = 982
+DISPLACEMENT = 1249
+UNION = 911
+
+# Fire, ice and poison jets all follow the instance clock.
+JET_CYCLE_MS = 20_000
+JET_SAFE_OFFSET_MS = 1_500
+JET_WINDOW_MS = 500
 
 _State = BehaviorTree.NodeState
 
@@ -60,20 +80,24 @@ def log(message: str, warning: bool = False) -> None:
     PySystem.Console.Log(MODULE_NAME, message, message_type)
 
 
-def restart_run(reason: str) -> BehaviorTree:
-    """Send the planner back to the town step.
+def restart_from(step_name: str, reason: str) -> BehaviorTree:
+    """Send the planner back to the named step `step_name`.
 
     Stays RUNNING on purpose: a FAILURE would make the planner overwrite the
     request with a restart of the current step.
     """
 
     def _request(node: BehaviorTree.Node) -> BehaviorTree.NodeState:
-        if node.blackboard.get('restart_step_name_request') != TOWN_STEP:
-            log(f'{reason} Restarting the run from town.', warning=True)
-            node.blackboard['restart_step_name_request'] = TOWN_STEP
+        if node.blackboard.get('restart_step_name_request') != step_name:
+            log(f"{reason} Restarting from '{step_name}'.", warning=True)
+            node.blackboard['restart_step_name_request'] = step_name
         return _State.RUNNING
 
-    return BehaviorTree(BehaviorTree.ActionNode(name='RestartRun', action_fn=_request))
+    return BehaviorTree(BehaviorTree.ActionNode(name=f'RestartFrom({step_name})', action_fn=_request))
+
+
+def restart_run(reason: str) -> BehaviorTree:
+    return restart_from(TOWN_STEP, reason)
 
 
 def stop_bot(reason: str) -> BehaviorTree:
@@ -293,11 +317,49 @@ def _setup_team(dungeon: Dungeon) -> BehaviorTree:
     return BT.Subtree(name='Setup Team', subtree_fn=_build)
 
 
-def _drop_finished_quest(dungeon: Dungeon) -> BehaviorTree:
+def _reload_town(dungeon: Dungeon) -> BehaviorTree:
+    """A quest handed in at the town is only offered again after the town has been reloaded."""
+    return BT.Sequence(
+        name='Reload Town',
+        children=[BT.Travel(target_map_id=EYE_OF_THE_NORTH), BT.Travel(target_map_id=dungeon.town_map_id)],
+    )
+
+
+def _quest_is_done(dungeon: Dungeon) -> BehaviorTree:
+    """Whether the quest reward is due; a quest asking for an item never shows as complete in the log."""
+    done = [BT.IsQuestState(dungeon.quest_id, 'complete')]
+    if dungeon.quest_item_model_id:
+        done.append(
+            BT.Sequence(
+                name='Holds Quest Item',
+                children=[
+                    BT.IsQuestState(dungeon.quest_id, 'active'),
+                    BT.IsItemInInventoryBags(dungeon.quest_item_model_id),
+                ],
+            )
+        )
+    return BT.Selector(name='Quest Is Done', children=done)
+
+
+def _close_finished_quest(dungeon: Dungeon) -> BehaviorTree:
     """A completed quest no longer opens the dungeon, so it has to be taken again."""
+    claim: list[BehaviorTree] = []
+    if dungeon.claim_reward_in_town is not None:
+        claim.append(
+            BT.Sequence(
+                name='Claim Quest Reward',
+                children=[
+                    _quest_is_done(dungeon),
+                    dungeon.claim_reward_in_town(),
+                    BT.WaitForQuestState(dungeon.quest_id, 'missing', timeout_ms=5000),
+                    _reload_town(dungeon),
+                ],
+            )
+        )
     return BT.Selector(
-        name='Drop Finished Quest',
+        name='Close Finished Quest',
         children=[
+            *claim,
             BT.Sequence(
                 name='Abandon Finished Quest',
                 children=[
@@ -317,10 +379,10 @@ def _prepare_in_town(dungeon: Dungeon) -> BehaviorTree:
         children=[
             BT.Travel(target_map_id=dungeon.town_map_id),
             unflag_heroes(),
+            _close_finished_quest(dungeon),
             _check_free_slots(),
             _setup_team(dungeon),
             _apply_difficulty(),
-            _drop_finished_quest(dungeon),
             # Last, so retrying this step never counts as a failed run.
             _begin_run(),
         ],
@@ -363,6 +425,23 @@ def fight_along(
         name=f'{name} (flagged)',
         children=[child for point in points for child in (flag_heroes_at(point), _walk([point]))],
     )
+
+
+def fight_straight(points: Sequence[Point], name: str) -> BehaviorTree:
+    """Walk straight from point to point, clearing enemies around each one.
+
+    For places where pathfinding picks a wrong way, such as bridges. The points
+    must be close together and see each other.
+    """
+    children: list[BehaviorTree] = []
+    for point in points:
+        # The second walk returns to the point when the fight moved the player away.
+        children += [
+            BT.MoveDirect(point, strict_path=True),
+            BT.ClearEnemiesInArea(point, radius=CLEAR_RADIUS),
+            BT.MoveDirect(point, strict_path=True),
+        ]
+    return BT.Sequence(name=name, children=children)
 
 
 def visit_beacon(shrine: Point, escort_model_id: int = 0) -> BehaviorTree:
@@ -423,9 +502,11 @@ def accept_quest(dungeon: Dungeon, npc: Point, dialog_id: int) -> BehaviorTree:
     """Make sure the dungeon quest is active, stopping the bot after three refusals."""
 
     def _attempt(index: int) -> BehaviorTree:
+        reload = index > 1 and dungeon.claim_reward_in_town is not None
         return BT.Sequence(
             name=f'Accept Quest (attempt {index})',
             children=[
+                *([_reload_town(dungeon), _apply_difficulty()] if reload else []),
                 BT.MoveAndDialog(npc, dialog_id, target_distance=NPC_SEARCH_RADIUS),
                 BT.WaitForQuestState(dungeon.quest_id, 'active', timeout_ms=5000),
             ],
@@ -480,6 +561,110 @@ def cast_hero_skills(hero_id: int, skill_ids: Sequence[int], interval_ms: int) -
                 for skill_id in skill_ids
             ],
         )
+    )
+
+
+def protective_spirits(interval_ms: int) -> BehaviorTree:
+    return cast_hero_skills(HeroType.Xandra.value, (SHELTER, DISPLACEMENT, UNION), interval_ms)
+
+
+def jets_are_safe(instance_uptime_ms: int) -> bool:
+    """Each 20 s cycle of the instance clock is safe to enter 1.5 s in."""
+    return (instance_uptime_ms - JET_SAFE_OFFSET_MS) % JET_CYCLE_MS < JET_WINDOW_MS
+
+
+def wait_for_jets() -> BehaviorTree:
+    def _safe() -> BehaviorTree.NodeState:
+        return _State.SUCCESS if jets_are_safe(int(Map.GetInstanceUptime())) else _State.RUNNING
+
+    return BehaviorTree(BehaviorTree.WaitUntilNode(name='WaitForJets', condition_fn=_safe, throttle_interval_ms=50))
+
+
+def cross_jets(landing: Point) -> BehaviorTree:
+    """Dash through the jets with the heroes, without stopping to fight, then clear the far side."""
+    return BT.Sequence(
+        name='Cross Jets',
+        children=[
+            wait_for_jets(),
+            flag_heroes_at(landing),
+            BT.Move(landing, pause_on_combat=False, tolerance=100.0, avoid_obstacles=False),
+            unflag_heroes(),
+            fight_along([landing], 'Clear After Jets'),
+        ],
+    )
+
+
+def collect_key(model_id: int, wait_ms: int) -> BehaviorTree:
+    """Pick up a dungeon key lying around, giving a fresh drop `wait_ms` to appear.
+
+    Never fails: the key may already have been looted, and keys do not show in
+    the bags. A key that was really missed shows at the lock.
+    """
+
+    def _on_ground() -> bool:
+        items = AgentArray.Filter.ByDistance(AgentArray.GetItemArray(), Player.GetXY(), KEY_SEARCH_RADIUS)
+        return any(
+            int(GLOBAL_CACHE.Item.GetModelID(int(Agent.GetItemAgentItemID(agent_id) or 0)) or 0) == model_id
+            for agent_id in items
+        )
+
+    def _found() -> BehaviorTree.NodeState:
+        return _State.SUCCESS if _on_ground() else _State.RUNNING
+
+    return BT.Selector(
+        name='Collect Key',
+        children=[
+            BT.Sequence(
+                name='Pick Up Key',
+                children=[
+                    BehaviorTree(
+                        BehaviorTree.WaitUntilNode(
+                            name='WaitForKey', condition_fn=_found, throttle_interval_ms=100, timeout_ms=wait_ms
+                        )
+                    ),
+                    BT.PickupGroundItemByModelID(model_id, max_distance=KEY_SEARCH_RADIUS),
+                    BehaviorTree(
+                        BehaviorTree.ActionNode(
+                            name='LogKey', action_fn=lambda: (log('Key picked up.'), _State.SUCCESS)[1]
+                        )
+                    ),
+                ],
+            ),
+            BT.Succeeder('NoKeyHere'),
+        ],
+    )
+
+
+def open_lock(position: Point, gadget_id: int) -> BehaviorTree:
+    """Use the key on the lock near `position`."""
+    return BT.Sequence(
+        name='Open Lock',
+        children=[
+            BT.Move(position, pause_on_combat=False, avoid_obstacles=False),
+            best_effort(
+                'Use Lock',
+                BT.MoveAndInteractWithGadget(
+                    gadget_id=gadget_id,
+                    search_distance=LOCK_SEARCH_RADIUS,
+                    interaction_count=2,
+                    interaction_interval_ms=1000,
+                    account_settle_ms=2000,
+                    timeout_ms=30_000,
+                ),
+                'The lock could not be used; trying the gate anyway.',
+            ),
+        ],
+    )
+
+
+def pass_gate(beyond: Point, key_step: str) -> BehaviorTree:
+    """Walk through an unlocked gate; a gate still closed means the key of `key_step` was missed."""
+    return BT.Selector(
+        name='Pass Gate',
+        children=[
+            fight_along([beyond], 'Through Gate'),
+            restart_from(key_step, f'The gate before {beyond} is still closed.'),
+        ],
     )
 
 
@@ -563,7 +748,7 @@ def fight_until_gadget(points: Sequence[Point], gadget_id: int, radius: float, t
 
 
 def record_result(dungeon: Dungeon) -> BehaviorTree:
-    """Count the run as successful when the quest is complete, before its reward is taken."""
+    """Count the run as successful when the quest is done, before its reward is taken."""
 
     def _succeed() -> BehaviorTree.NodeState:
         CONTEXT.stats.succeed()
@@ -575,11 +760,82 @@ def record_result(dungeon: Dungeon) -> BehaviorTree:
         BT.Sequence(
             name='Record Success',
             children=[
-                BT.IsQuestState(dungeon.quest_id, 'complete'),
+                _quest_is_done(dungeon),
                 BehaviorTree(BehaviorTree.ActionNode(name='RecordSuccess', action_fn=_succeed)),
             ],
         ),
-        'The dungeon quest is not complete at the end chest.',
+        'The dungeon quest is not done at the end chest.',
+    )
+
+
+def _open_end_chest(gadget_id: int) -> BehaviorTree:
+    """Click the end chest until its loot lands on the ground.
+
+    One click is not enough: anything that moves the player cancels it. After two
+    clicks without loot, the player steps to another side of the chest.
+    """
+    known_items: set[int] | None = None
+    last_order_ms = 0
+    orders = 0
+
+    def _open() -> BehaviorTree.NodeState:
+        nonlocal known_items, last_order_ms, orders
+        chest = Routines.Agents.GetNearestGadgetByID(gadget_id, CHEST_SEARCH_RADIUS)
+        if not chest:
+            return _State.RUNNING
+        x, y = Agent.GetXY(chest)
+        items = set(AgentArray.Filter.ByDistance(AgentArray.GetItemArray(), (x, y), CHEST_LOOT_RADIUS))
+        if known_items is None:
+            known_items = items
+        # Only loot that appears next to the player comes from the chest.
+        if orders and near((x, y), CHEST_LOOT_RADIUS) and items - known_items:
+            return _State.SUCCESS
+        now = int(Utils.GetBaseTimestamp())
+        if orders and now - last_order_ms < CHEST_ORDER_INTERVAL_MS:
+            return _State.RUNNING
+        if orders % 3 == 2:
+            angle = math.radians(45 * (orders // 3))
+            Player.Move(x + CHEST_SIDE_STEP * math.cos(angle), y + CHEST_SIDE_STEP * math.sin(angle))
+        else:
+            Player.ChangeTarget(chest)
+            Player.Interact(chest, False)
+        last_order_ms = now
+        orders += 1
+        return _State.RUNNING
+
+    return BehaviorTree(
+        BehaviorTree.WaitUntilNode(
+            name='OpenEndChest', condition_fn=_open, throttle_interval_ms=100, timeout_ms=CHEST_TIMEOUT_MS
+        )
+    )
+
+
+def loot_end_chest(gadget_id: int, quest_item_model_id: int = 0) -> BehaviorTree:
+    """Open the end chest and loot it; `quest_item_model_id` is picked up whatever the loot filters say."""
+    quest_item: list[BehaviorTree] = []
+    if quest_item_model_id:
+        quest_item.append(
+            best_effort(
+                'Quest Item',
+                BT.Selector(
+                    name='Take Quest Item',
+                    children=[
+                        BT.IsItemInInventoryBags(quest_item_model_id),
+                        BT.PickupGroundItemByModelID(quest_item_model_id, max_distance=2000.0, timeout_ms=10_000),
+                        BT.IsItemInInventoryBags(quest_item_model_id),
+                    ],
+                ),
+                'The quest item of the end chest was not found.',
+            )
+        )
+    return BT.Sequence(
+        name='Loot End Chest',
+        children=[
+            best_effort('End Chest', _open_end_chest(gadget_id), 'The end chest could not be opened.'),
+            *quest_item,
+            BT.Wait(3000),
+            BT.LootItems(distance=2000.0, timeout_ms=30_000),
+        ],
     )
 
 
@@ -601,13 +857,7 @@ def collect_rewards(dungeon: Dungeon, npc_model_id: int, dialog_id: int, chest_g
                 ),
                 'Quest reward skipped.',
             ),
-            best_effort(
-                'End Chest',
-                BT.MoveAndInteractWithGadget(gadget_id=chest_gadget_id, search_distance=4000.0, timeout_ms=60_000),
-                'The end chest could not be opened.',
-            ),
-            BT.Wait(3000),
-            BT.LootItems(distance=2000.0, timeout_ms=30_000),
+            loot_end_chest(chest_gadget_id),
         ],
     )
 

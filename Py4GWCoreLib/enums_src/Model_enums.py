@@ -25,9 +25,14 @@ class GadgetModelID(IntEnum):
     CHEST_DUNGEON_BOGROOT_GROWTHS = 8932 #ID for Bogroot Growths
     CHEST_DUNGEON_SLAVERS_EXILE_JUSTICIAR_THOMMIS_ROOM = 9284 #ID for Slavers Exile (Justiciar Thommis room)
     CHEST_DUNGEON_SEPULCHRE_OF_DRAGRIMMAR = 8927 #ID for Sepulchre of Dragrimmar
+    CHEST_DUNGEON_CATHEDRAL_OF_FLAMES = 8923 #ID for Cathedral of Flames
 
     BURIED_TREASURE_THE_MIRROR_OF_LYSS = 7465
     BURIED_TREASURE_NIGHTFALLEN_JAHAI_AND_DOMAIN_OF_PAIN_AND_KODLONU_HAMLET = 7466
+
+    LOCK_DUNGEON_KEY_ROOM = 8727 #ID for boss key room lock (Cathedral of Flames)
+    LOCK_DUNGEON = 8728 #ID for locks opened with a Dungeon Key
+    LOCK_DUNGEON_BOSS_CATHEDRAL_OF_FLAMES = 8730 #ID for boss lock of Cathedral of Flames
     
 SPIRIT_OFFSET = 51
 class SpiritModelID(IntEnum):

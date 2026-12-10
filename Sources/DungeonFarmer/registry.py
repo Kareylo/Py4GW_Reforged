@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
+from . import cathedral_of_flames
 from . import sepulchre_of_dragrimmar
 from .model import Dungeon
 
-DUNGEONS: tuple[Dungeon, ...] = (sepulchre_of_dragrimmar.DUNGEON,)
+DUNGEONS: tuple[Dungeon, ...] = (sepulchre_of_dragrimmar.DUNGEON, cathedral_of_flames.DUNGEON)
 
 
 def index_of(key: str) -> int:

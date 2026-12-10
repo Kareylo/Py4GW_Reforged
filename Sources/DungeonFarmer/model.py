@@ -43,6 +43,10 @@ class Dungeon:
     heroes: Sequence[HeroBuild]
     player_templates: Mapping[str, str]
     build_steps: Callable[['Dungeon'], list[Step]]
+    # Only for a quest handed in at the town; others are rewarded inside the dungeon.
+    claim_reward_in_town: Callable[[], BehaviorTree] | None = None
+    # Item of the end chest the quest giver asks for, if any.
+    quest_item_model_id: int = 0
 
     @property
     def town_map_id(self) -> int:
