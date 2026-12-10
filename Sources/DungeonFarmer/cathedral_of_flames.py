@@ -423,6 +423,7 @@ DUNGEON = Dungeon(
     heroes=HEROES,
     player_templates=PLAYER_TEMPLATES,
     build_steps=_build_steps,
+    end_chest_gadget_id=MURAKAI_CHEST_GADGET,
     claim_reward_in_town=_claim_reward,
     quest_item_model_id=SURMIA_CARVING,
 )

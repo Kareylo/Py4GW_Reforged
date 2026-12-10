@@ -99,6 +99,11 @@ def _configure(tree: BottingTree) -> None:
         tree.AddUpkeepTree(f'DungeonConset{model_id}', lambda model_id=model_id: _conset_service(model_id))
 
 
+def _reserve_end_chest(tree: BottingTree) -> None:
+    """Keep the auto-click chests feature off the end chest: the quest reward is claimed first."""
+    setattr(tree, 'reserved_gadget_ids', (_selected_dungeon().end_chest_gadget_id,))
+
+
 def _ensure_tree() -> BottingTree:
     global _tree
     if _tree is None:
@@ -110,6 +115,7 @@ def _ensure_tree() -> BottingTree:
             repeat=True,
             configure_fn=_configure,
         )
+        _reserve_end_chest(_tree)
         _tree.UI.override_draw_main(_draw_main_tab)
         _tree.UI.override_draw_help(_draw_help)
     return _tree
@@ -122,6 +128,7 @@ def _select_dungeon(tree: BottingTree, index: int) -> None:
     dungeon = _selected_dungeon()
     CONTEXT.stats = RunStats()
     tree.SetMainRoutine(steps.build_run_steps(dungeon), name=dungeon.name, repeat=True)
+    _reserve_end_chest(tree)
     _save_options()
 
 

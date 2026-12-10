@@ -276,4 +276,5 @@ DUNGEON = Dungeon(
     heroes=HEROES,
     player_templates=PLAYER_TEMPLATES,
     build_steps=_build_steps,
+    end_chest_gadget_id=DRAGRIMMAR_CHEST_GADGET,
 )
