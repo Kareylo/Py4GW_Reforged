@@ -96,6 +96,8 @@ class RunContext:
 
     options: Options = field(default_factory=Options)
     stats: RunStats = field(default_factory=RunStats)
+    # Where the running step wants the heroes, or None to let them follow.
+    hero_flag: Point | None = None
 
 
 CONTEXT = RunContext()
