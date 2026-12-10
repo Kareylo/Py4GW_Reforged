@@ -36,9 +36,17 @@ TOWN_STEP = 'Prepare In Town'
 FATAL_MESSAGE_KEY = 'dungeon_farmer_fatal_message'
 
 DELDRIMOR_BLESSING_DIALOG = 0x84
+# Dwarven Raider, every rank, and its Veteran version.
+DWARVEN_RAIDER_EFFECTS = (2445, 2446, 2447, 2448, 2549, 2565, 2566, 2567, 2568)
 CLEAR_RADIUS = 1100.0
 NPC_SEARCH_RADIUS = 1320.0
-PLATE_RADIUS = 20.0
+PLATE_RADIUS = 40.0
+PLATE_SEARCH_RADIUS = 150.0
+PLATE_ORDER_INTERVAL_MS = 750
+# Close enough to click; the interact walks the last steps.
+BEACON_APPROACH = 300.0
+BEACON_TALK_RANGE = 200.0
+BATTLE_OVER_AFTER_MS = 1500
 
 _State = BehaviorTree.NodeState
 
@@ -90,6 +98,63 @@ def best_effort(name: str, child: BehaviorTree, warning: str) -> BehaviorTree:
     )
 
 
+def flag_heroes_at(point: Point) -> BehaviorTree:
+    """Ask for the heroes at `point`; `hero_flag_service` places and lifts the actual flag."""
+
+    def _request() -> BehaviorTree.NodeState:
+        CONTEXT.hero_flag = point
+        return _State.SUCCESS
+
+    return BehaviorTree(BehaviorTree.ActionNode(name='FlagHeroes', action_fn=_request))
+
+
+def unflag_heroes() -> BehaviorTree:
+    def _request() -> BehaviorTree.NodeState:
+        CONTEXT.hero_flag = None
+        return _State.SUCCESS
+
+    return BT.Sequence(
+        name='Unflag Heroes',
+        children=[
+            BehaviorTree(BehaviorTree.ActionNode(name='ForgetHeroFlag', action_fn=_request)),
+            BT.UnflagAllHeroes(),
+        ],
+    )
+
+
+def hero_flag_service() -> BehaviorTree:
+    """Keep the heroes where the running step wants them, except during a battle.
+
+    A flagged hero holds its ground while the player fights out of reach, so the
+    flag is lifted when a battle starts and put back once it has stayed quiet.
+    """
+    applied: Point | None = None
+    last_fight_ms: int | None = None
+
+    def _tick(node: BehaviorTree.Node) -> BehaviorTree.NodeState:
+        nonlocal applied, last_fight_ms
+        if not Map.IsMapReady() or not Map.IsExplorable():
+            applied = None
+            last_fight_ms = None
+            return _State.RUNNING
+        now = int(Utils.GetBaseTimestamp())
+        # COMBAT_ACTIVE drops when the player dies, but the battle is not over for the heroes.
+        if node.blackboard.get('COMBAT_ACTIVE', False) or Agent.IsDead(Player.GetAgentID()):
+            last_fight_ms = now
+        fighting = last_fight_ms is not None and now - last_fight_ms < BATTLE_OVER_AFTER_MS
+        wanted = None if fighting else CONTEXT.hero_flag
+        if wanted == applied:
+            return _State.RUNNING
+        if wanted is None:
+            Party.Heroes.UnflagAllHeroes()
+        else:
+            Party.Heroes.FlagAllHeroes(wanted[0], wanted[1])
+        applied = wanted
+        return _State.RUNNING
+
+    return BehaviorTree(BehaviorTree.ActionNode(name='HeroFlagService', action_fn=_tick))
+
+
 def on_map(dungeon: Dungeon, map_id: int, name: str, children: Sequence[BehaviorTree]) -> BehaviorTree:
     """Run `children` on `map_id`; skip them on a later map, restart the run on an earlier one."""
 
@@ -100,7 +165,7 @@ def on_map(dungeon: Dungeon, map_id: int, name: str, children: Sequence[Behavior
     def _resolve(_node: BehaviorTree.Node) -> BehaviorTree:
         current_map = int(Map.GetMapID() or 0)
         if current_map == map_id:
-            return BT.Sequence(name=name, children=[BT.UnflagAllHeroes(), *children])
+            return BT.Sequence(name=name, children=[unflag_heroes(), *children])
         route = dungeon.route_map_ids
         if current_map in route and route.index(current_map) > route.index(map_id):
             return BT.Succeeder(f'{name} already passed')
@@ -250,7 +315,7 @@ def _prepare_in_town(dungeon: Dungeon) -> BehaviorTree:
         name=TOWN_STEP,
         children=[
             BT.Travel(target_map_id=dungeon.town_map_id),
-            BT.UnflagAllHeroes(),
+            unflag_heroes(),
             _check_free_slots(),
             _setup_team(dungeon),
             _apply_difficulty(),
@@ -276,21 +341,80 @@ def near(point: Point, radius: float) -> bool:
     return Utils.Distance(Player.GetXY(), point) <= radius
 
 
-def fight_along(points: Sequence[Point], name: str, flag_heroes: bool = False) -> BehaviorTree:
-    """Walk `points` in order, clearing enemies around each one."""
-    return BT.VanquishNode(
-        list(points),
-        name=name,
-        clear_area_radius=CLEAR_RADIUS,
-        flag_heroes_to_waypoint=flag_heroes,
+def fight_along(
+    points: Sequence[Point], name: str, flag_heroes: bool = False, avoid_obstacles: bool = False
+) -> BehaviorTree:
+    """Walk `points` in order, clearing enemies around each one.
+
+    Obstacle avoidance is off by default: it treats plates, open gates and
+    shrines as walls and circles them until the move times out.
+
+    With `flag_heroes`, the heroes are sent ahead to each point in turn. They stay
+    flagged at the last one until `unflag_heroes`.
+    """
+
+    def _walk(stops: Sequence[Point]) -> BehaviorTree:
+        return BT.VanquishNode(list(stops), name=name, clear_area_radius=CLEAR_RADIUS, avoid_obstacles=avoid_obstacles)
+
+    if not flag_heroes:
+        return _walk(points)
+    return BT.Sequence(
+        name=f'{name} (flagged)',
+        children=[child for point in points for child in (flag_heroes_at(point), _walk([point]))],
     )
 
 
-def take_blessing(shrine: Point) -> BehaviorTree:
+def visit_beacon(shrine: Point, escort_model_id: int = 0) -> BehaviorTree:
+    """Talk to the Beacon of Droknar at `shrine`.
+
+    The first visit takes the Dwarven Raider blessing. Later visits collect its
+    bonus, which any beacon of the level gives once 25 kills have been counted.
+    `escort_model_id` is the quest NPC following the party, never to be mistaken
+    for the beacon.
+    """
+
+    def _is_beacon(agent_id: int) -> bool:
+        return int(Agent.GetModelID(agent_id) or 0) != escort_model_id
+
+    def _target_beacon() -> BehaviorTree.NodeState:
+        npcs = AgentArray.Filter.ByDistance(AgentArray.GetNPCMinipetArray(), shrine, NPC_SEARCH_RADIUS)
+        beacon = next((npc for npc in AgentArray.Sort.ByDistance(npcs, shrine) if _is_beacon(npc)), 0)
+        if not beacon:
+            return _State.FAILURE
+        Player.ChangeTarget(beacon)
+        return _State.SUCCESS
+
+    def _arrived() -> BehaviorTree.NodeState:
+        beacon = Player.GetTargetID()
+        close = bool(beacon) and near(Agent.GetXY(beacon), BEACON_TALK_RANGE)
+        return _State.SUCCESS if close and not Agent.IsMoving(Player.GetAgentID()) else _State.RUNNING
+
+    def _blessed() -> BehaviorTree.NodeState:
+        player_id = Player.GetAgentID()
+        active = any(GLOBAL_CACHE.Effects.HasEffect(player_id, effect) for effect in DWARVEN_RAIDER_EFFECTS)
+        return _State.SUCCESS if active else _State.RUNNING
+
+    def _attempt(index: int) -> BehaviorTree:
+        return BT.Sequence(
+            name=f'Visit Beacon (attempt {index})',
+            children=[
+                BT.Move(shrine, tolerance=BEACON_APPROACH, avoid_obstacles=False),
+                BehaviorTree(BehaviorTree.ActionNode(name='TargetBeacon', action_fn=_target_beacon, aftercast_ms=250)),
+                BT.InteractTarget(),
+                BT.Wait(500),
+                BehaviorTree(BehaviorTree.WaitUntilNode(name='ReachBeacon', condition_fn=_arrived, timeout_ms=5000)),
+                # The blessing check below passes at once on later visits, so the bonus needs its own time.
+                BT.Wait(1000),
+                BT.SendDialog(DELDRIMOR_BLESSING_DIALOG),
+                BT.Wait(1000),
+                BehaviorTree(BehaviorTree.WaitUntilNode(name='WaitBlessing', condition_fn=_blessed, timeout_ms=3000)),
+            ],
+        )
+
     return best_effort(
-        'Take Blessing',
-        BT.MoveAndDialog(shrine, DELDRIMOR_BLESSING_DIALOG, target_distance=NPC_SEARCH_RADIUS),
-        'Could not take the dungeon blessing; continuing without it.',
+        'Visit Beacon',
+        BT.Selector(name='Beacon Attempts', children=[_attempt(index) for index in range(1, 4)]),
+        'No blessing from the beacon; continuing without it.',
     )
 
 
@@ -359,12 +483,31 @@ def cast_hero_skills(hero_id: int, skill_ids: Sequence[int], interval_ms: int) -
 
 
 def stand_on_plate(plate: Point, hold_ms: int, timeout_ms: int = 60_000) -> BehaviorTree:
-    """Press a floor plate: normal movement stops too early, so nudge until within 20 units."""
+    """Press a Proof plate the way a player does: click it, then make sure the party leader stands on it."""
+    last_order_ms = 0
+    orders = 0
 
-    def _nudge() -> BehaviorTree.NodeState:
-        if near(plate, PLATE_RADIUS):
+    def _plate_gadget() -> int:
+        gadgets = AgentArray.Filter.ByDistance(AgentArray.GetGadgetArray(), plate, PLATE_SEARCH_RADIUS)
+        return next(iter(AgentArray.Sort.ByDistance(gadgets, plate)), 0)
+
+    def _press() -> BehaviorTree.NodeState:
+        nonlocal last_order_ms, orders
+        moving = Agent.IsMoving(Player.GetAgentID())
+        if orders and not moving and near(plate, PLATE_RADIUS):
+            orders = 0
             return _State.SUCCESS
-        Player.Move(plate[0], plate[1])
+        now = int(Utils.GetBaseTimestamp())
+        if orders and (moving or now - last_order_ms < PLATE_ORDER_INTERVAL_MS):
+            return _State.RUNNING
+        # Click first. If the click stops short, a plain move covers the last steps.
+        gadget = _plate_gadget()
+        if gadget and orders % 2 == 0:
+            Player.Interact(gadget, False)
+        else:
+            Player.Move(plate[0], plate[1])
+        last_order_ms = now
+        orders += 1
         return _State.RUNNING
 
     return BT.Selector(
@@ -375,8 +518,8 @@ def stand_on_plate(plate: Point, hold_ms: int, timeout_ms: int = 60_000) -> Beha
                 children=[
                     BehaviorTree(
                         BehaviorTree.WaitUntilNode(
-                            name='NudgeOntoPlate',
-                            condition_fn=_nudge,
+                            name='PressPlate',
+                            condition_fn=_press,
                             throttle_interval_ms=150,
                             timeout_ms=timeout_ms,
                         )

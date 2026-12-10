@@ -118,9 +118,9 @@ def _cross_jets(landing: Point) -> BehaviorTree:
         name='Cross Ice Jets',
         children=[
             _wait_for_jets(),
-            BT.FlagAllHeroes(*landing),
+            steps.flag_heroes_at(landing),
             BT.Move(landing, pause_on_combat=False, tolerance=100.0, avoid_obstacles=False),
-            BT.UnflagAllHeroes(),
+            steps.unflag_heroes(),
             steps.fight_along([landing], 'Clear After Ice Jets'),
         ],
     )
@@ -149,8 +149,8 @@ def _strength_and_first_jets() -> list[BehaviorTree]:
             'To Second Ice Jets',
         ),
         _cross_jets((929.52, -5739.59)),
-        steps.fight_along([(1726.21, -4467.45), (-876.42, -1738.43)], 'To Middle Shrine'),
-        steps.take_blessing(L1_MID_SHRINE),
+        steps.fight_along([(1726.21, -4467.45), (-109.0, -2543.0)], 'To Middle Shrine'),
+        steps.visit_beacon(L1_MID_SHRINE, OUTRUNNER_REMLOK_MODEL),
     ]
 
 
@@ -186,12 +186,12 @@ def _proof_of_duty() -> list[BehaviorTree]:
             [(7614.77, -6581.47), (7739.27, -9640.60), (6188.27, -11896.93), DUTY_HERO_SPOT],
             'To Proof Of Duty',
         ),
-        BT.Move(DUTY_PLAYER_SPOT, tolerance=100.0),
-        BT.FlagAllHeroes(*DUTY_HERO_SPOT),
+        BT.Move(DUTY_PLAYER_SPOT, tolerance=100.0, avoid_obstacles=False),
+        steps.flag_heroes_at(DUTY_HERO_SPOT),
         _wait_for_jets(),
         steps.stand_on_plate(PROOF_OF_DUTY, hold_ms=0),
-        BT.Move(DUTY_HERO_SPOT, pause_on_combat=False),
-        BT.UnflagAllHeroes(),
+        BT.Move(DUTY_HERO_SPOT, pause_on_combat=False, avoid_obstacles=False),
+        steps.unflag_heroes(),
     ]
 
 
@@ -220,7 +220,7 @@ def _leave_level_1() -> list[BehaviorTree]:
         BT.Wait(3000),
         _protective_spirits(interval_ms=2000),
         steps.fight_along([(17559.75, -3197.61), (19071.94, -3506.61)], 'To Level 2 Portal', flag_heroes=True),
-        BT.UnflagAllHeroes(),
+        steps.unflag_heroes(),
         BT.MoveAndExitMap(L1_EXIT, target_map_id=LEVEL_2),
     ]
 
@@ -240,8 +240,9 @@ def _to_boss_arena() -> list[BehaviorTree]:
         steps.fight_along(
             [(2386.18, -13066.67), (3227.75, -14485.69), (4267.84, -16957.67)], 'Level 2 Second Half', flag_heroes=True
         ),
-        BT.UnflagAllHeroes(),
+        steps.unflag_heroes(),
         steps.fight_along([L2_ARENA_SHRINE], 'To Arena Shrine'),
+        steps.visit_beacon(L2_ARENA_SHRINE, OUTRUNNER_REMLOK_MODEL),
         BT.Wait(3000),
     ]
 
@@ -270,7 +271,10 @@ def _build_steps(dungeon: Dungeon) -> list[Step]:
             lambda: _step(
                 'Drakkar Lake - Reach Remlok',
                 DRAKKAR_LAKE,
-                [CoreBT.Party.SetTitle(TitleID.Norn.value), steps.fight_along(DRAKKAR_PATH, 'Cross Drakkar Lake')],
+                [
+                    CoreBT.Party.SetTitle(TitleID.Norn.value),
+                    steps.fight_along(DRAKKAR_PATH, 'Cross Drakkar Lake', avoid_obstacles=True),
+                ],
             ),
         ),
         (
@@ -287,7 +291,9 @@ def _build_steps(dungeon: Dungeon) -> list[Step]:
         (
             'Level 1 - Blessing',
             lambda: _step(
-                'Level 1 - Blessing', LEVEL_1, [steps.use_summoning_stone(), steps.take_blessing(L1_ENTRY_SHRINE)]
+                'Level 1 - Blessing',
+                LEVEL_1,
+                [steps.use_summoning_stone(), steps.visit_beacon(L1_ENTRY_SHRINE, OUTRUNNER_REMLOK_MODEL)],
             ),
         ),
         (
@@ -300,7 +306,9 @@ def _build_steps(dungeon: Dungeon) -> list[Step]:
         (
             'Level 2 - Blessing',
             lambda: _step(
-                'Level 2 - Blessing', LEVEL_2, [steps.use_summoning_stone(), steps.take_blessing(L2_ENTRY_SHRINE)]
+                'Level 2 - Blessing',
+                LEVEL_2,
+                [steps.use_summoning_stone(), steps.visit_beacon(L2_ENTRY_SHRINE, OUTRUNNER_REMLOK_MODEL)],
             ),
         ),
         ('Level 2 - Reach Boss', lambda: _step('Level 2 - Reach Boss', LEVEL_2, _to_boss_arena())),

@@ -93,6 +93,7 @@ def _configure(tree: BottingTree) -> None:
         auto_inventory_handler_enabled=True,
         heroai_state_logging=False,
     )
+    tree.AddUpkeepTree('DungeonHeroFlag', steps.hero_flag_service)
     for model_id in CONSET_UPKEEPS:
         tree.AddUpkeepTree(f'DungeonConset{model_id}', lambda model_id=model_id: _conset_service(model_id))
 
