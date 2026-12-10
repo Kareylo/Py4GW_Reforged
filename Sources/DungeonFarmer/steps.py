@@ -12,6 +12,7 @@ failure, the *current named step* is restarted. Two rules follow for dungeons:
 from __future__ import annotations
 
 import math
+from collections.abc import Callable
 from collections.abc import Sequence
 
 import PySystem
@@ -19,6 +20,7 @@ import PySystem
 from Py4GWCoreLib import GLOBAL_CACHE
 from Py4GWCoreLib.Agent import Agent
 from Py4GWCoreLib.AgentArray import AgentArray
+from Py4GWCoreLib.enums_src.GameData_enums import Range
 from Py4GWCoreLib.enums_src.Hero_enums import HeroType
 from Py4GWCoreLib.enums_src.Multiboxing_enums import SharedCommandType
 from Py4GWCoreLib.Map import Map
@@ -61,6 +63,8 @@ CHEST_SIDE_STEP = 200.0
 CHEST_ORDER_INTERVAL_MS = 1500
 CHEST_TIMEOUT_MS = 60_000
 QUEST_GIVER_TIMEOUT_MS = 30_000
+PULL_RADIUS = 900.0
+PULL_TIMEOUT_MS = 15_000
 
 # Skills of the Ritualist build, cast ahead of traps and big fights.
 SHELTER = 982
@@ -501,16 +505,21 @@ def visit_beacon(shrine: Point, escort_model_id: int = 0) -> BehaviorTree:
     )
 
 
-def accept_quest(dungeon: Dungeon, npc: Point, dialog_id: int) -> BehaviorTree:
-    """Make sure the dungeon quest is active, stopping the bot after three refusals."""
+def accept_quest(dungeon: Dungeon, npc: Point, dialog_id: int, talk_dialog_id: int = 0) -> BehaviorTree:
+    """Make sure the dungeon quest is active, stopping the bot after three refusals.
+
+    `talk_dialog_id` is for a quest giver who must be asked about the quest first.
+    """
 
     def _attempt(index: int) -> BehaviorTree:
         reload = index > 1 and dungeon.claim_reward_in_town is not None
+        accept = [BT.Wait(1000), BT.SendDialog(dialog_id)] if talk_dialog_id else []
         return BT.Sequence(
             name=f'Accept Quest (attempt {index})',
             children=[
                 *([_reload_town(dungeon), _apply_difficulty()] if reload else []),
-                BT.MoveAndDialog(npc, dialog_id, target_distance=NPC_SEARCH_RADIUS),
+                BT.MoveAndDialog(npc, talk_dialog_id or dialog_id, target_distance=NPC_SEARCH_RADIUS),
+                *accept,
                 BT.WaitForQuestState(dungeon.quest_id, 'active', timeout_ms=5000),
             ],
         )
@@ -750,6 +759,75 @@ def fight_until_gadget(points: Sequence[Point], gadget_id: int, radius: float, t
     )
 
 
+def pull_enemies(bait: Callable[[], Point | None], heroes_at: Point, fight_at: Point) -> BehaviorTree:
+    """Walk towards `bait` until enemies are close, then bring them back to the waiting heroes.
+
+    `bait` returns None when there is nothing left to pull.
+    """
+
+    def _approach() -> BehaviorTree.NodeState:
+        target = bait()
+        enemies = AgentArray.Filter.ByDistance(AgentArray.GetEnemyArray(), Player.GetXY(), PULL_RADIUS)
+        if target is None or any(Agent.IsAlive(enemy) for enemy in enemies):
+            return _State.SUCCESS
+        Player.Move(target[0], target[1])
+        return _State.RUNNING
+
+    return BT.Sequence(
+        name='Pull Enemies',
+        children=[
+            flag_heroes_at(heroes_at),
+            BT.Wait(3000),
+            protective_spirits(interval_ms=2000),
+            best_effort(
+                'Approach',
+                BehaviorTree(
+                    BehaviorTree.WaitUntilNode(
+                        name='WalkToBait', condition_fn=_approach, throttle_interval_ms=250, timeout_ms=PULL_TIMEOUT_MS
+                    )
+                ),
+                'No enemy came close; fighting from here.',
+            ),
+            BT.Move(fight_at, pause_on_combat=False, avoid_obstacles=False),
+            unflag_heroes(),
+            fight_along([fight_at], 'Fight Pulled Enemies'),
+        ],
+    )
+
+
+def nearest_enemy_position(model_id: int) -> Point | None:
+    """Where the closest living enemy of this model is, within the compass range."""
+    enemy = Routines.Agents.GetNearestAliveAgentByModelID(model_id, Range.Compass.value)
+    return Agent.GetXY(enemy) if enemy else None
+
+
+def hunt(model_id: int, timeout_ms: int) -> BehaviorTree:
+    """Go after every enemy of this model in sight until none is left."""
+
+    def _chase(_node: BehaviorTree.Node) -> BehaviorTree:
+        position = nearest_enemy_position(model_id)
+        return BT.Succeeder('NothingToHunt') if position is None else fight_along([position], 'Chase')
+
+    return BehaviorTree(
+        BehaviorTree.RepeaterUntilSuccessNode(
+            BT.Sequence(
+                name='Hunt',
+                children=[
+                    BT.Subtree('Chase Enemy', _chase),
+                    BT.Wait(500),
+                    BehaviorTree(
+                        BehaviorTree.ConditionNode(
+                            name='NoneLeft', condition_fn=lambda: nearest_enemy_position(model_id) is None
+                        )
+                    ),
+                ],
+            ).root,
+            timeout_ms=timeout_ms,
+            name='RepeatUntilHunted',
+        )
+    )
+
+
 def record_result(dungeon: Dungeon) -> BehaviorTree:
     """Count the run as successful when the quest is done, before its reward is taken."""
 
@@ -813,24 +891,25 @@ def _open_end_chest(gadget_id: int) -> BehaviorTree:
     )
 
 
+def take_quest_item(model_id: int, max_distance: float = 2000.0) -> BehaviorTree:
+    """Pick up the item the quest asks for, whatever the loot filters say."""
+    return best_effort(
+        'Quest Item',
+        BT.Selector(
+            name='Take Quest Item',
+            children=[
+                BT.IsItemInInventoryBags(model_id),
+                BT.PickupGroundItemByModelID(model_id, max_distance=max_distance, timeout_ms=10_000),
+                BT.IsItemInInventoryBags(model_id),
+            ],
+        ),
+        'The quest item was not found.',
+    )
+
+
 def loot_end_chest(gadget_id: int, quest_item_model_id: int = 0) -> BehaviorTree:
-    """Open the end chest and loot it; `quest_item_model_id` is picked up whatever the loot filters say."""
-    quest_item: list[BehaviorTree] = []
-    if quest_item_model_id:
-        quest_item.append(
-            best_effort(
-                'Quest Item',
-                BT.Selector(
-                    name='Take Quest Item',
-                    children=[
-                        BT.IsItemInInventoryBags(quest_item_model_id),
-                        BT.PickupGroundItemByModelID(quest_item_model_id, max_distance=2000.0, timeout_ms=10_000),
-                        BT.IsItemInInventoryBags(quest_item_model_id),
-                    ],
-                ),
-                'The quest item of the end chest was not found.',
-            )
-        )
+    """Open the end chest and loot it, with the quest item if it comes from that chest."""
+    quest_item = [take_quest_item(quest_item_model_id)] if quest_item_model_id else []
     return BT.Sequence(
         name='Loot End Chest',
         children=[

@@ -13,6 +13,7 @@ class AgentModelID(IntEnum):
     SPINED_ALOE = 1734
     OUTRUNNER_REMLOK = 6233
     GIRIFF = 6796
+    CRYSTAL_ETTIN = 6871
     
 class GadgetModelID(IntEnum):
     CHEST_HIDDEN_STASH = 9 #ID for Hidden Stash (Pre-Searing)
@@ -27,6 +28,7 @@ class GadgetModelID(IntEnum):
     CHEST_DUNGEON_SLAVERS_EXILE_JUSTICIAR_THOMMIS_ROOM = 9284 #ID for Slavers Exile (Justiciar Thommis room)
     CHEST_DUNGEON_SEPULCHRE_OF_DRAGRIMMAR = 8927 #ID for Sepulchre of Dragrimmar
     CHEST_DUNGEON_CATHEDRAL_OF_FLAMES = 8923 #ID for Cathedral of Flames
+    CHEST_DUNGEON_BLOODSTONE_CAVES = 8933 #ID for Bloodstone Caves
 
     BURIED_TREASURE_THE_MIRROR_OF_LYSS = 7465
     BURIED_TREASURE_NIGHTFALLEN_JAHAI_AND_DOMAIN_OF_PAIN_AND_KODLONU_HAMLET = 7466
