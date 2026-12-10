@@ -39,9 +39,11 @@ TOWN_STEP = 'Prepare In Town'
 FATAL_MESSAGE_KEY = 'dungeon_farmer_fatal_message'
 EYE_OF_THE_NORTH = 642
 
-DELDRIMOR_BLESSING_DIALOG = 0x84
-# Dwarven Raider, every rank, and its Veteran version.
+BLESSING_DIALOG = 0x84
+# Every rank, with the Veteran versions. Dungeons give Dwarven Raider, Asuran lands Asuran Bodyguard.
 DWARVEN_RAIDER_EFFECTS = (2445, 2446, 2447, 2448, 2549, 2565, 2566, 2567, 2568)
+ASURAN_BODYGUARD_EFFECTS = (2434, 2435, 2436, 2481, 2548, 2552, 2553, 2554, 2555)
+BLESSING_EFFECTS = DWARVEN_RAIDER_EFFECTS + ASURAN_BODYGUARD_EFFECTS
 CLEAR_RADIUS = 1100.0
 NPC_SEARCH_RADIUS = 1320.0
 PLATE_RADIUS = 40.0
@@ -58,6 +60,7 @@ CHEST_LOOT_RADIUS = 1000.0
 CHEST_SIDE_STEP = 200.0
 CHEST_ORDER_INTERVAL_MS = 1500
 CHEST_TIMEOUT_MS = 60_000
+QUEST_GIVER_TIMEOUT_MS = 30_000
 
 # Skills of the Ritualist build, cast ahead of traps and big fights.
 SHELTER = 982
@@ -445,9 +448,9 @@ def fight_straight(points: Sequence[Point], name: str) -> BehaviorTree:
 
 
 def visit_beacon(shrine: Point, escort_model_id: int = 0) -> BehaviorTree:
-    """Talk to the Beacon of Droknar at `shrine`.
+    """Talk to the blessing NPC at `shrine`, a Beacon of Droknar in dungeons.
 
-    The first visit takes the Dwarven Raider blessing. Later visits collect its
+    The first visit takes the blessing. In dungeons, later visits collect its
     bonus, which any beacon of the level gives once 25 kills have been counted.
     `escort_model_id` is the quest NPC following the party, never to be mistaken
     for the beacon.
@@ -471,7 +474,7 @@ def visit_beacon(shrine: Point, escort_model_id: int = 0) -> BehaviorTree:
 
     def _blessed() -> BehaviorTree.NodeState:
         player_id = Player.GetAgentID()
-        active = any(GLOBAL_CACHE.Effects.HasEffect(player_id, effect) for effect in DWARVEN_RAIDER_EFFECTS)
+        active = any(GLOBAL_CACHE.Effects.HasEffect(player_id, effect) for effect in BLESSING_EFFECTS)
         return _State.SUCCESS if active else _State.RUNNING
 
     def _attempt(index: int) -> BehaviorTree:
@@ -485,7 +488,7 @@ def visit_beacon(shrine: Point, escort_model_id: int = 0) -> BehaviorTree:
                 BehaviorTree(BehaviorTree.WaitUntilNode(name='ReachBeacon', condition_fn=_arrived, timeout_ms=5000)),
                 # The blessing check below passes at once on later visits, so the bonus needs its own time.
                 BT.Wait(1000),
-                BT.SendDialog(DELDRIMOR_BLESSING_DIALOG),
+                BT.SendDialog(BLESSING_DIALOG),
                 BT.Wait(1000),
                 BehaviorTree(BehaviorTree.WaitUntilNode(name='WaitBlessing', condition_fn=_blessed, timeout_ms=3000)),
             ],
@@ -840,10 +843,20 @@ def loot_end_chest(gadget_id: int, quest_item_model_id: int = 0) -> BehaviorTree
 
 
 def collect_rewards(dungeon: Dungeon, npc_model_id: int, dialog_id: int, chest_gadget_id: int) -> BehaviorTree:
+    def _npc_here() -> BehaviorTree.NodeState:
+        here = any(int(Agent.GetModelID(npc) or 0) == npc_model_id for npc in AgentArray.GetNPCMinipetArray())
+        return _State.SUCCESS if here else _State.RUNNING
+
     return BT.Sequence(
         name='Collect Rewards',
         children=[
             BT.Wait(3000),
+            # The quest log can lag behind the death of the boss.
+            best_effort(
+                'Quest Completion',
+                BT.WaitForQuestState(dungeon.quest_id, 'complete', timeout_ms=10_000),
+                'The dungeon quest is still not complete.',
+            ),
             record_result(dungeon),
             best_effort(
                 'Quest Reward',
@@ -851,6 +864,15 @@ def collect_rewards(dungeon: Dungeon, npc_model_id: int, dialog_id: int, chest_g
                     name='Take Quest Reward',
                     children=[
                         BT.IsQuestState(dungeon.quest_id, 'complete'),
+                        # The quest giver follows the party and can still be on the way.
+                        BehaviorTree(
+                            BehaviorTree.WaitUntilNode(
+                                name='WaitForQuestGiver',
+                                condition_fn=_npc_here,
+                                throttle_interval_ms=250,
+                                timeout_ms=QUEST_GIVER_TIMEOUT_MS,
+                            )
+                        ),
                         BT.MoveAndDialogByModelID(npc_model_id, dialog_id),
                         BT.Wait(1000),
                     ],

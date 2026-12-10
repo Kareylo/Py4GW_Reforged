@@ -12,6 +12,7 @@ class AgentModelID(IntEnum):
     SENSALI_CUTTER = 3948 + 51
     SPINED_ALOE = 1734
     OUTRUNNER_REMLOK = 6233
+    GIRIFF = 6796
     
 class GadgetModelID(IntEnum):
     CHEST_HIDDEN_STASH = 9 #ID for Hidden Stash (Pre-Searing)
@@ -32,6 +33,7 @@ class GadgetModelID(IntEnum):
 
     LOCK_DUNGEON_KEY_ROOM = 8727 #ID for boss key room lock (Cathedral of Flames)
     LOCK_DUNGEON = 8728 #ID for locks opened with a Dungeon Key
+    LOCK_DUNGEON_BOSS_BOGROOT_GROWTHS = 8729 #ID for boss lock of Bogroot Growths
     LOCK_DUNGEON_BOSS_CATHEDRAL_OF_FLAMES = 8730 #ID for boss lock of Cathedral of Flames
     
 SPIRIT_OFFSET = 51
