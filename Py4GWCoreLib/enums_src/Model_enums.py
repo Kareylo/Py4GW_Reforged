@@ -11,6 +11,7 @@ class AgentModelID(IntEnum):
     SENSALI_CLAW = 3944 + 51
     SENSALI_CUTTER = 3948 + 51
     SPINED_ALOE = 1734
+    OUTRUNNER_REMLOK = 6233
     
 class GadgetModelID(IntEnum):
     CHEST_HIDDEN_STASH = 9 #ID for Hidden Stash (Pre-Searing)
@@ -23,6 +24,7 @@ class GadgetModelID(IntEnum):
     CHEST_DUNGEON_SECRET_LAIR_OF_THE_SNOWMAN = 9274 #ID for Secret Lair of the Snowman
     CHEST_DUNGEON_BOGROOT_GROWTHS = 8932 #ID for Bogroot Growths
     CHEST_DUNGEON_SLAVERS_EXILE_JUSTICIAR_THOMMIS_ROOM = 9284 #ID for Slavers Exile (Justiciar Thommis room)
+    CHEST_DUNGEON_SEPULCHRE_OF_DRAGRIMMAR = 8927 #ID for Sepulchre of Dragrimmar
 
     BURIED_TREASURE_THE_MIRROR_OF_LYSS = 7465
     BURIED_TREASURE_NIGHTFALLEN_JAHAI_AND_DOMAIN_OF_PAIN_AND_KODLONU_HAMLET = 7466
