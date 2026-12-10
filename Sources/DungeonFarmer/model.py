@@ -1,0 +1,101 @@
+"""Data model shared by the Dungeon Farmer widget and its dungeon definitions."""
+
+from __future__ import annotations
+
+import time
+from collections.abc import Callable
+from collections.abc import Mapping
+from collections.abc import Sequence
+from dataclasses import dataclass
+from dataclasses import field
+
+from Py4GWCoreLib.py4gwcorelib_src.BehaviorTree import BehaviorTree
+
+Point = tuple[float, float]
+Step = tuple[str, Callable[[], BehaviorTree]]
+
+HERO_FIGHT = 0
+HERO_GUARD = 1
+
+
+@dataclass(frozen=True)
+class HeroBuild:
+    """One hero slot: who, which skill template, and the native behavior to run it in."""
+
+    hero_id: int
+    template: str
+    behavior: int = HERO_GUARD
+
+
+@dataclass(frozen=True)
+class Dungeon:
+    """Everything the farmer needs to run one dungeon.
+
+    `route_map_ids` lists every map of a run in visiting order, town first. The
+    step guard relies on that order to tell "already past this step" from "lost".
+    """
+
+    key: str
+    name: str
+    quest_id: int
+    route_map_ids: tuple[int, ...]
+    dungeon_map_ids: tuple[int, ...]
+    heroes: Sequence[HeroBuild]
+    player_templates: Mapping[str, str]
+    build_steps: Callable[['Dungeon'], list[Step]]
+
+    @property
+    def town_map_id(self) -> int:
+        return self.route_map_ids[0]
+
+
+@dataclass
+class Options:
+    """User options, edited by the widget and read live by the steps."""
+
+    hard_mode: bool = True
+    manage_team: bool = True
+    use_consets: bool = False
+    use_summoning_stones: bool = False
+    min_free_slots: int = 8
+
+
+@dataclass
+class RunStats:
+    """Session statistics for the selected dungeon."""
+
+    successes: int = 0
+    failures: int = 0
+    durations_s: list[float] = field(default_factory=list)
+    started_at: float | None = None
+
+    def begin(self) -> None:
+        """Open a run; a run still open at this point never reached its chest."""
+        if self.started_at is not None:
+            self.failures += 1
+        self.started_at = time.monotonic()
+
+    def succeed(self) -> None:
+        if self.started_at is None:
+            return
+        self.successes += 1
+        self.durations_s.append(time.monotonic() - self.started_at)
+        self.started_at = None
+
+    def abandon(self) -> None:
+        """Close a run the user stopped, without counting it as a failure."""
+        self.started_at = None
+
+    def elapsed_s(self) -> float:
+        return 0.0 if self.started_at is None else time.monotonic() - self.started_at
+
+
+@dataclass
+class RunContext:
+    """Mutable state shared by the widget and the running steps."""
+
+    options: Options = field(default_factory=Options)
+    stats: RunStats = field(default_factory=RunStats)
+
+
+CONTEXT = RunContext()

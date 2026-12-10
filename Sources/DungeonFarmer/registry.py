@@ -1,0 +1,13 @@
+"""Dungeons offered by the Dungeon Farmer dropdown. Add a module, then list its DUNGEON here."""
+
+from __future__ import annotations
+
+from . import sepulchre_of_dragrimmar
+from .model import Dungeon
+
+DUNGEONS: tuple[Dungeon, ...] = (sepulchre_of_dragrimmar.DUNGEON,)
+
+
+def index_of(key: str) -> int:
+    """Dropdown index of a saved dungeon key, or the first entry when it is unknown."""
+    return next((index for index, dungeon in enumerate(DUNGEONS) if dungeon.key == key), 0)
