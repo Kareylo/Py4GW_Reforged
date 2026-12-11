@@ -33,6 +33,7 @@ class Dungeon:
 
     `route_map_ids` lists every map of a run in visiting order, town first. The
     step guard relies on that order to tell "already past this step" from "lost".
+    `quest_id` is 0 for a dungeon without a quest, which then never shows in the log.
     """
 
     key: str

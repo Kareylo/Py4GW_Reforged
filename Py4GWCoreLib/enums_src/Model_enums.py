@@ -15,6 +15,7 @@ class AgentModelID(IntEnum):
     GIRIFF = 6796
     CRYSTAL_ETTIN = 6871
     LATHAM = 6429
+    BUDGER_BLACKPOWDER = 6230 # in Heart of the Shiverpeaks
     
 class GadgetModelID(IntEnum):
     CHEST_HIDDEN_STASH = 9 #ID for Hidden Stash (Pre-Searing)
@@ -32,6 +33,7 @@ class GadgetModelID(IntEnum):
     CHEST_DUNGEON_BLOODSTONE_CAVES = 8933 #ID for Bloodstone Caves
     CHEST_DUNGEON_FROSTMAWS_BURROWS = 8926 #ID for Frostmaw's Burrows
     CHEST_DUNGEON_DARKRIME_DELVES = 8925 #ID for Darkrime Delves
+    CHEST_DUNGEON_HEART_OF_THE_SHIVERPEAKS = 8931 #ID for Heart of the Shiverpeaks
 
     BURIED_TREASURE_THE_MIRROR_OF_LYSS = 7465
     BURIED_TREASURE_NIGHTFALLEN_JAHAI_AND_DOMAIN_OF_PAIN_AND_KODLONU_HAMLET = 7466

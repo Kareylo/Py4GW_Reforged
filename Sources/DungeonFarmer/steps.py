@@ -78,6 +78,10 @@ KEG_REACH = 400.0
 KEG_ORDER_INTERVAL_MS = 1_500
 KEG_TIMEOUT_MS = 20_000
 KEG_FUSE_MS = 7_000
+KEG_CARRIER_RADIUS = 3000.0
+WALL_STOPPED_MS = 1_500
+WALL_STOPPED_RADIUS = 20.0
+WALL_PRESS_TIMEOUT_MS = 8_000
 
 # Skills of the Ritualist build, cast ahead of traps and big fights.
 SHELTER = 982
@@ -842,7 +846,8 @@ def walk_through(beyond: Point) -> BehaviorTree:
     return BehaviorTree(BehaviorTree.WaitUntilNode(name='WalkThrough', condition_fn=_go, throttle_interval_ms=500))
 
 
-def _take_keg(stand: Point, gadget_id: int) -> BehaviorTree:
+def _take_keg(stand: Point, find_keg: Callable[[], int]) -> BehaviorTree:
+    """Go to `stand` and click what `find_keg` returns, a keg or whoever hands them out, until a keg is in hand."""
     started_ms: int | None = None
     last_order_ms = 0
     orders = 0
@@ -853,8 +858,10 @@ def _take_keg(stand: Point, gadget_id: int) -> BehaviorTree:
         if _dead_or_fighting(node):
             started_ms = None
             return _State.RUNNING
+        keg = find_keg()
+        in_reach = near(stand, KEG_REACH) or (bool(keg) and near(Agent.GetXY(keg), KEG_REACH))
         # A carried keg replaces the weapon.
-        if orders and near(stand, KEG_REACH) and Agent.IsHoldingItem(Player.GetAgentID()):
+        if orders and in_reach and Agent.IsHoldingItem(Player.GetAgentID()):
             started_ms = None
             orders = 0
             return _State.SUCCESS
@@ -864,7 +871,6 @@ def _take_keg(stand: Point, gadget_id: int) -> BehaviorTree:
             started_ms = None
             orders = 0
             return _State.FAILURE
-        keg = Routines.Agents.GetNearestGadgetByID(gadget_id, KEG_SEARCH_RADIUS)
         if keg and (not orders or now - last_order_ms >= KEG_ORDER_INTERVAL_MS):
             Player.Interact(keg, False)
             last_order_ms = now
@@ -889,11 +895,77 @@ def blast_door(stand: Point, gadget_id: int, route: Sequence[Point], door: Point
     return BT.Sequence(
         name='Blast Door',
         children=[
-            _take_keg(stand, gadget_id),
+            _take_keg(stand, lambda: Routines.Agents.GetNearestGadgetByID(gadget_id, KEG_SEARCH_RADIUS)),
             fight_along(route, 'Carry Keg'),
             BT.Move(door, pause_on_combat=False, tolerance=100.0, avoid_obstacles=False),
             BT.DropBundle(),
             BT.Wait(KEG_FUSE_MS),
+        ],
+    )
+
+
+def _press_against_wall(beyond: Point) -> BehaviorTree:
+    """Walk towards `beyond` until the closed wall stops the player.
+
+    A keg dropped even 150 units short leaves the wall standing.
+    """
+    stopped_at: Point | None = None
+    stopped_ms = 0
+
+    def _press(node: BehaviorTree.Node) -> BehaviorTree.NodeState:
+        nonlocal stopped_at, stopped_ms
+        now = int(Utils.GetBaseTimestamp())
+        if _dead_or_fighting(node) or stopped_at is None or not near(stopped_at, WALL_STOPPED_RADIUS):
+            stopped_at = Player.GetXY()
+            stopped_ms = now
+        elif now - stopped_ms >= WALL_STOPPED_MS:
+            stopped_at = None
+            return _State.SUCCESS
+        if near(beyond, PASSAGE_RADIUS):
+            stopped_at = None
+            return _State.SUCCESS
+        Player.Move(beyond[0], beyond[1])
+        return _State.RUNNING
+
+    return best_effort(
+        'Press Against Wall',
+        BehaviorTree(
+            BehaviorTree.WaitUntilNode(
+                name='PressAgainstWall',
+                condition_fn=_press,
+                throttle_interval_ms=250,
+                timeout_ms=WALL_PRESS_TIMEOUT_MS,
+            )
+        ),
+        'The wall was not reached; dropping the keg here.',
+    )
+
+
+def blast_wall(stand: Point, carrier_model_id: int, wall: Point, beyond: Point) -> BehaviorTree:
+    """Blow up `wall` with a keg from an NPC who hands them out, then walk to `beyond`.
+
+    The walk is tried even without a keg: after a wipe the wall can already be open,
+    with the NPC left behind.
+    """
+    blast = BT.Sequence(
+        name='Place Keg',
+        children=[
+            _take_keg(
+                stand, lambda: Routines.Agents.GetNearestAliveAgentByModelID(carrier_model_id, KEG_CARRIER_RADIUS)
+            ),
+            BT.Move(wall, pause_on_combat=False, tolerance=100.0, avoid_obstacles=False),
+            _press_against_wall(beyond),
+            BT.DropBundle(),
+            # A player left pressed against the wall can stay stuck there once it is open.
+            BT.Move(stand, pause_on_combat=False, tolerance=100.0, avoid_obstacles=False),
+            BT.Wait(KEG_FUSE_MS),
+        ],
+    )
+    return BT.Sequence(
+        name='Blast Wall',
+        children=[
+            best_effort('Wall Keg', blast, 'No keg was placed; trying the wall anyway.'),
+            walk_through(beyond),
         ],
     )
 
@@ -998,11 +1070,8 @@ def fight_until_gadget(points: Sequence[Point], gadget_id: int, radius: float, t
     )
 
 
-def pull_enemies(bait: Callable[[], Point | None], heroes_at: Point, fight_at: Point) -> BehaviorTree:
-    """Walk towards `bait` until enemies are close, then bring them back to the waiting heroes.
-
-    `bait` returns None when there is nothing left to pull.
-    """
+def walk_to_bait(bait: Callable[[], Point | None]) -> BehaviorTree:
+    """Walk towards `bait` until enemies are close; it returns None when there is nothing left to pull."""
 
     def _approach() -> BehaviorTree.NodeState:
         target = bait()
@@ -1012,21 +1081,26 @@ def pull_enemies(bait: Callable[[], Point | None], heroes_at: Point, fight_at: P
         Player.Move(target[0], target[1])
         return _State.RUNNING
 
+    return best_effort(
+        'Approach',
+        BehaviorTree(
+            BehaviorTree.WaitUntilNode(
+                name='WalkToBait', condition_fn=_approach, throttle_interval_ms=250, timeout_ms=PULL_TIMEOUT_MS
+            )
+        ),
+        'No enemy came close; fighting from here.',
+    )
+
+
+def pull_enemies(bait: Callable[[], Point | None], heroes_at: Point, fight_at: Point) -> BehaviorTree:
+    """Draw enemies with `walk_to_bait`, then bring them back to the waiting heroes."""
     return BT.Sequence(
         name='Pull Enemies',
         children=[
             flag_heroes_at(heroes_at),
             BT.Wait(3000),
             protective_spirits(interval_ms=2000),
-            best_effort(
-                'Approach',
-                BehaviorTree(
-                    BehaviorTree.WaitUntilNode(
-                        name='WalkToBait', condition_fn=_approach, throttle_interval_ms=250, timeout_ms=PULL_TIMEOUT_MS
-                    )
-                ),
-                'No enemy came close; fighting from here.',
-            ),
+            walk_to_bait(bait),
             BT.Move(fight_at, pause_on_combat=False, avoid_obstacles=False),
             unflag_heroes(),
             fight_along([fight_at], 'Fight Pulled Enemies'),

@@ -7,6 +7,7 @@ from . import bogroot_growths
 from . import cathedral_of_flames
 from . import darkrime_delves
 from . import frostmaws_burrows
+from . import heart_of_the_shiverpeaks
 from . import sepulchre_of_dragrimmar
 from .model import Dungeon
 
@@ -17,6 +18,7 @@ DUNGEONS: tuple[Dungeon, ...] = (
     bloodstone_caves.DUNGEON,
     frostmaws_burrows.DUNGEON,
     darkrime_delves.DUNGEON,
+    heart_of_the_shiverpeaks.DUNGEON,
 )
 
 
