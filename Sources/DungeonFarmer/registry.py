@@ -9,6 +9,7 @@ from . import darkrime_delves
 from . import frostmaws_burrows
 from . import heart_of_the_shiverpeaks
 from . import sepulchre_of_dragrimmar
+from . import vloxen_excavations
 from .model import Dungeon
 
 DUNGEONS: tuple[Dungeon, ...] = (
@@ -19,6 +20,7 @@ DUNGEONS: tuple[Dungeon, ...] = (
     frostmaws_burrows.DUNGEON,
     darkrime_delves.DUNGEON,
     heart_of_the_shiverpeaks.DUNGEON,
+    vloxen_excavations.DUNGEON,
 )
 
 

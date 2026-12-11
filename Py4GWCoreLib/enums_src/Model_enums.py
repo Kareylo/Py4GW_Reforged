@@ -34,17 +34,19 @@ class GadgetModelID(IntEnum):
     CHEST_DUNGEON_FROSTMAWS_BURROWS = 8926 #ID for Frostmaw's Burrows
     CHEST_DUNGEON_DARKRIME_DELVES = 8925 #ID for Darkrime Delves
     CHEST_DUNGEON_HEART_OF_THE_SHIVERPEAKS = 8931 #ID for Heart of the Shiverpeaks
+    CHEST_DUNGEON_VLOXEN_EXCAVATIONS = 8930 #ID for Vloxen Excavations
 
     BURIED_TREASURE_THE_MIRROR_OF_LYSS = 7465
     BURIED_TREASURE_NIGHTFALLEN_JAHAI_AND_DOMAIN_OF_PAIN_AND_KODLONU_HAMLET = 7466
 
     LOCK_DUNGEON_KEY_ROOM = 8727 #ID for boss key room lock (Cathedral of Flames) and Level 1 gate (Darkrime Delves)
     LOCK_DUNGEON = 8728 #ID for locks opened with a Dungeon Key
-    LOCK_DUNGEON_BOSS_BOGROOT_GROWTHS = 8729 #ID for boss lock of Bogroot Growths
+    LOCK_DUNGEON_BOSS_BOGROOT_GROWTHS = 8729 #ID for boss locks of Bogroot Growths and Vloxen Excavations
     LOCK_DUNGEON_BOSS_CATHEDRAL_OF_FLAMES = 8730 #ID for boss locks of Cathedral of Flames and Darkrime Delves
 
-    DWARVEN_POWDER_KEG_DARKRIME_DELVES = 8608 #ID for the powder keg stands of Darkrime Delves
+    DWARVEN_POWDER_KEG_DARKRIME_DELVES = 8608 #ID for the powder keg stands of Darkrime Delves and Vloxen Excavations
     LEVER_DUNGEON_DARKRIME_DELVES = 9095 #ID for the ice spout lever of Darkrime Delves
+    GEARBOX_VLOXEN_EXCAVATIONS = 8550 #ID for the gearboxes of Vloxen Excavations, opened with a Master Gear
     
 SPIRIT_OFFSET = 51
 class SpiritModelID(IntEnum):
@@ -1494,6 +1496,7 @@ class ModelID(IntEnum):
     Massive_Jawbone = 452
     Master_Dungeon_Guide = 26603
     Master_Dungeon_Guide_Hard_Mode = 26897
+    Master_Gear = 5717
     Medal_Of_Honor = 35122
     Merchant_Summon = 21154
     Mergoyle_Skull = 436

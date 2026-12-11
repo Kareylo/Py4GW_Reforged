@@ -104,6 +104,7 @@ class RunContext:
     stats: RunStats = field(default_factory=RunStats)
     # Where the running step wants the heroes, or None to let them follow.
     hero_flag: Point | None = None
+    hero_flag_held_in_battle: bool = False
     # True while a step keeps looting off; tells it apart from looting the user turned off.
     looting_paused: bool = False
 

@@ -73,6 +73,8 @@ HERO_CROSSING_TIMEOUT_MS = 15_000
 HERO_CROSSED_RADIUS = 200.0
 PASSAGE_RADIUS = 300.0
 PASSAGE_TIMEOUT_MS = 10_000
+GEARBOX_ATTEMPTS = 3
+GEAR_EXPECTED_MS = 3_000
 KEG_SEARCH_RADIUS = 2000.0
 KEG_REACH = 400.0
 KEG_ORDER_INTERVAL_MS = 1_500
@@ -147,11 +149,15 @@ def best_effort(name: str, child: BehaviorTree, warning: str) -> BehaviorTree:
     )
 
 
-def flag_heroes_at(point: Point) -> BehaviorTree:
-    """Ask for the heroes at `point`; `hero_flag_service` places and lifts the actual flag."""
+def flag_heroes_at(point: Point, held_in_battle: bool = False) -> BehaviorTree:
+    """Ask for the heroes at `point`; `hero_flag_service` places and lifts the actual flag.
+
+    With `held_in_battle`, the flag stays during battles, until `unflag_heroes` or the player's death.
+    """
 
     def _request() -> BehaviorTree.NodeState:
         CONTEXT.hero_flag = point
+        CONTEXT.hero_flag_held_in_battle = held_in_battle
         return _State.SUCCESS
 
     return BehaviorTree(BehaviorTree.ActionNode(name='FlagHeroes', action_fn=_request))
@@ -166,6 +172,7 @@ def _clear_single_hero_flags() -> None:
 def unflag_heroes() -> BehaviorTree:
     def _request() -> BehaviorTree.NodeState:
         CONTEXT.hero_flag = None
+        CONTEXT.hero_flag_held_in_battle = False
         _clear_single_hero_flags()
         return _State.SUCCESS
 
@@ -222,7 +229,8 @@ def hero_flag_service() -> BehaviorTree:
     """Keep the heroes where the running step wants them, except during a battle.
 
     A flagged hero holds its ground while the player fights out of reach, so the
-    flag is lifted when a battle starts and put back once it has stayed quiet.
+    flag is lifted when a battle starts and put back once it has stayed quiet,
+    unless the step asked to hold it in battle.
     When the player dies, the heroes are freed to revive them, and sent to the
     Frozen Soil spirit first if there is one: nobody can be revived near it.
     """
@@ -247,7 +255,8 @@ def hero_flag_service() -> BehaviorTree:
         if node.blackboard.get('COMBAT_ACTIVE', False) or dead:
             last_fight_ms = now
         fighting = last_fight_ms is not None and now - last_fight_ms < BATTLE_OVER_AFTER_MS
-        wanted = None if fighting else CONTEXT.hero_flag
+        lifted = dead or (fighting and not CONTEXT.hero_flag_held_in_battle)
+        wanted = None if lifted else CONTEXT.hero_flag
         spirit = _spirit_blocking_revival() if dead else 0
         if spirit:
             wanted = Agent.GetXY(spirit)
@@ -741,7 +750,7 @@ def cross_one_by_one(start: Point, landing: Point) -> BehaviorTree:
     return BT.Subtree('Cross One By One (current heroes)', _cross)
 
 
-def collect_key(model_id: int, wait_ms: int) -> BehaviorTree:
+def collect_key(model_id: int, wait_ms: int, label: str = 'Key') -> BehaviorTree:
     """Pick up a dungeon key lying around, giving a fresh drop `wait_ms` to appear.
 
     Never fails: the key may already have been looted, and keys do not show in
@@ -772,12 +781,74 @@ def collect_key(model_id: int, wait_ms: int) -> BehaviorTree:
                     BT.PickupGroundItemByModelID(model_id, max_distance=KEY_SEARCH_RADIUS),
                     BehaviorTree(
                         BehaviorTree.ActionNode(
-                            name='LogKey', action_fn=lambda: (log('Key picked up.'), _State.SUCCESS)[1]
+                            name='LogKey', action_fn=lambda: (log(f'{label} picked up.'), _State.SUCCESS)[1]
                         )
                     ),
                 ],
             ),
             BT.Succeeder('NoKeyHere'),
+        ],
+    )
+
+
+def collect_gear(model_id: int, wait_ms: int) -> BehaviorTree:
+    """Pick up a gear lying around, which is then carried in hand, unless the player already holds one."""
+    return BT.Selector(
+        name='Collect Gear',
+        children=[
+            BehaviorTree(
+                BehaviorTree.ConditionNode(
+                    name='HandsFull', condition_fn=lambda: Agent.IsHoldingItem(Player.GetAgentID())
+                )
+            ),
+            collect_key(model_id, wait_ms, label='Gear'),
+        ],
+    )
+
+
+def open_gearbox(
+    position: Point, gadget_id: int, gear_model_id: int, beyond: Point, way_round: Sequence[Point] = ()
+) -> BehaviorTree:
+    """Put the carried gear into the gearbox near `position` and walk through the door it opens.
+
+    `way_round` leads around a gearbox standing between the player and the door.
+    The walk is tried even without a gear: after a wipe the door can already be open.
+    """
+
+    def _attempt() -> BehaviorTree:
+        return BT.Sequence(
+            name='Try Gearbox',
+            children=[
+                collect_gear(gear_model_id, GEAR_EXPECTED_MS),
+                BT.Move(position, pause_on_combat=False, tolerance=100.0, avoid_obstacles=False),
+                best_effort(
+                    'Use Gearbox',
+                    BT.MoveAndInteractWithGadget(
+                        gadget_id=gadget_id,
+                        search_distance=LOCK_SEARCH_RADIUS,
+                        interaction_count=1,
+                        account_settle_ms=5000,
+                        timeout_ms=15_000,
+                    ),
+                    'The gearbox could not be used; trying the door anyway.',
+                ),
+                *[
+                    best_effort(
+                        'Walk Round Gearbox',
+                        BT.Move(point, pause_on_combat=False, avoid_obstacles=False),
+                        f'Could not reach {point} on the way round the gearbox.',
+                    )
+                    for point in way_round
+                ],
+                walk_through(beyond),
+            ],
+        )
+
+    return BT.Selector(
+        name='Open Gearbox',
+        children=[
+            *[_attempt() for _ in range(GEARBOX_ATTEMPTS)],
+            restart_run(f'The gearbox door before {beyond} stays closed.'),
         ],
     )
 
@@ -941,23 +1012,20 @@ def _press_against_wall(beyond: Point) -> BehaviorTree:
     )
 
 
-def blast_wall(stand: Point, carrier_model_id: int, wall: Point, beyond: Point) -> BehaviorTree:
-    """Blow up `wall` with a keg from an NPC who hands them out, then walk to `beyond`.
+def _blast_and_pass(get_keg: Sequence[BehaviorTree], wall: Point, beyond: Point, retreat: Point) -> BehaviorTree:
+    """Drop the keg brought by `get_keg` against `wall`, step back to `retreat`, then walk to `beyond`.
 
-    The walk is tried even without a keg: after a wipe the wall can already be open,
-    with the NPC left behind.
+    The walk is tried even without a keg: after a wipe the wall can already be open.
     """
     blast = BT.Sequence(
         name='Place Keg',
         children=[
-            _take_keg(
-                stand, lambda: Routines.Agents.GetNearestAliveAgentByModelID(carrier_model_id, KEG_CARRIER_RADIUS)
-            ),
+            *get_keg,
             BT.Move(wall, pause_on_combat=False, tolerance=100.0, avoid_obstacles=False),
             _press_against_wall(beyond),
             BT.DropBundle(),
             # A player left pressed against the wall can stay stuck there once it is open.
-            BT.Move(stand, pause_on_combat=False, tolerance=100.0, avoid_obstacles=False),
+            BT.Move(retreat, pause_on_combat=False, tolerance=100.0, avoid_obstacles=False),
             BT.Wait(KEG_FUSE_MS),
         ],
     )
@@ -968,6 +1036,20 @@ def blast_wall(stand: Point, carrier_model_id: int, wall: Point, beyond: Point) 
             walk_through(beyond),
         ],
     )
+
+
+def blast_wall(stand: Point, carrier_model_id: int, wall: Point, beyond: Point) -> BehaviorTree:
+    """Blow up `wall` with a keg from an NPC who hands them out near `stand`, then walk to `beyond`."""
+    take = _take_keg(stand, lambda: Routines.Agents.GetNearestAliveAgentByModelID(carrier_model_id, KEG_CARRIER_RADIUS))
+    return _blast_and_pass([take], wall, beyond, retreat=stand)
+
+
+def blast_far_wall(
+    stand: Point, gadget_id: int, route: Sequence[Point], wall: Point, beyond: Point, retreat: Point
+) -> BehaviorTree:
+    """Blow up `wall` with a keg carried along `route` from the keg stand near `stand`, then walk to `beyond`."""
+    take = _take_keg(stand, lambda: Routines.Agents.GetNearestGadgetByID(gadget_id, KEG_SEARCH_RADIUS))
+    return _blast_and_pass([take, fight_along(route, 'Carry Keg')], wall, beyond, retreat)
 
 
 def pull_lever(position: Point, gadget_id: int) -> BehaviorTree:
@@ -1070,7 +1152,7 @@ def fight_until_gadget(points: Sequence[Point], gadget_id: int, radius: float, t
     )
 
 
-def walk_to_bait(bait: Callable[[], Point | None]) -> BehaviorTree:
+def walk_to_bait(bait: Callable[[], Point | None], timeout_ms: int = PULL_TIMEOUT_MS) -> BehaviorTree:
     """Walk towards `bait` until enemies are close; it returns None when there is nothing left to pull."""
 
     def _approach() -> BehaviorTree.NodeState:
@@ -1085,10 +1167,43 @@ def walk_to_bait(bait: Callable[[], Point | None]) -> BehaviorTree:
         'Approach',
         BehaviorTree(
             BehaviorTree.WaitUntilNode(
-                name='WalkToBait', condition_fn=_approach, throttle_interval_ms=250, timeout_ms=PULL_TIMEOUT_MS
+                name='WalkToBait', condition_fn=_approach, throttle_interval_ms=250, timeout_ms=timeout_ms
             )
         ),
         'No enemy came close; fighting from here.',
+    )
+
+
+def bait_and_return(
+    bait: Callable[[], Point | None], fight_at: Point, timeout_ms: int = PULL_TIMEOUT_MS
+) -> BehaviorTree:
+    """Walk to `bait` and back to `fight_at` with HeroAI paused, which would stop to fight at the bait."""
+    return BT.Sequence(
+        name='Bait And Return',
+        children=[
+            hold_fire(),
+            walk_to_bait(bait, timeout_ms=timeout_ms),
+            BT.Move(fight_at, pause_on_combat=False, avoid_obstacles=False),
+            BottingTree.EnableCombatTree(),
+            resume_looting(),
+        ],
+    )
+
+
+def pull_enemies_to_flag(
+    bait: Callable[[], Point | None], fight_at: Point, timeout_ms: int = PULL_TIMEOUT_MS
+) -> BehaviorTree:
+    """Draw enemies to `fight_at`, where the heroes stay flagged until the fight is over."""
+    return BT.Sequence(
+        name='Pull Enemies To Flag',
+        children=[
+            flag_heroes_at(fight_at, held_in_battle=True),
+            BT.Wait(3000),
+            protective_spirits(interval_ms=2000),
+            bait_and_return(bait, fight_at, timeout_ms),
+            fight_along([fight_at], 'Fight Pulled Enemies'),
+            unflag_heroes(),
+        ],
     )
 
 
