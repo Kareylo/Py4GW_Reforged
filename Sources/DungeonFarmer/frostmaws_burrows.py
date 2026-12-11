@@ -67,14 +67,12 @@ L1_SNOWBALL_LANDING: Point = (-12130.02, 13416.32)
 L1_EXIT: list[Point] = [(-10687.08, 11836.65), (-10800.0, 11050.0)]
 
 L2_ENTRY_SHRINE: Point = (19083.29, -3100.83)
-L2_MID_SHRINE: Point = (10720.54, -10235.50)
 L2_AMBUSH_BAIT: Point = (13757.89, -14586.56)
 L2_AMBUSH_HEROES: Point = (13716.87, -12583.29)
 L2_AMBUSH_FIGHT: Point = (13738.96, -12641.44)
 L2_EXIT: list[Point] = [(13949.12, -18752.70), (13950.0, -19400.0)]
 
 L3_ENTRY_SHRINE: Point = (-18533.34, 9900.28)
-L3_MID_SHRINE: Point = (-1467.34, 18940.29)
 L3_FIRST_BAIT: Point = (-13860.63, 11725.29)
 L3_FIRST_HEROES: Point = (-16190.60, 11567.74)
 L3_FIRST_FIGHT: Point = (-15749.74, 11414.38)
@@ -84,7 +82,6 @@ L3_SECOND_FIGHT: Point = (13006.82, 16118.51)
 L3_EXIT: list[Point] = [(17519.36, 15666.69), (18600.0, 15800.0)]
 
 L4_ENTRY_SHRINE: Point = (-13809.59, 16850.71)
-L4_MID_SHRINE: Point = (-12082.09, -1269.08)
 L4_EXIT: list[Point] = [(-15819.34, -12105.20), (-16500.0, -12600.0)]
 
 L5_ENTRY_SHRINE: Point = (3928.42, -18217.92)
@@ -165,7 +162,6 @@ def _level_2_to_middle_shrine() -> list[BehaviorTree]:
             'To Middle Shrine',
         ),
         BT.Wait(3000),
-        steps.visit_beacon(L2_MID_SHRINE),
     ]
 
 
@@ -231,7 +227,6 @@ def _level_3_to_middle_shrine() -> list[BehaviorTree]:
             'To Middle Shrine',
         ),
         BT.Wait(3000),
-        steps.visit_beacon(L3_MID_SHRINE),
     ]
 
 
@@ -303,7 +298,6 @@ def _level_4_to_middle_shrine() -> list[BehaviorTree]:
             'To Middle Shrine',
         ),
         BT.Wait(3000),
-        steps.visit_beacon(L4_MID_SHRINE),
     ]
 
 

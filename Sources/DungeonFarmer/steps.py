@@ -532,8 +532,8 @@ def fight_straight(points: Sequence[Point], name: str) -> BehaviorTree:
 def visit_beacon(shrine: Point, escort_model_id: int = 0) -> BehaviorTree:
     """Talk to the blessing NPC at `shrine`, a Beacon of Droknar in dungeons.
 
-    The first visit takes the blessing. In dungeons, later visits collect its
-    bonus, which any beacon of the level gives once 25 kills have been counted.
+    Dungeon routes only visit the first beacon of each level and walk past the
+    others, giving up the bonus these hand out every 25 kills.
     `escort_model_id` is the quest NPC following the party, never to be mistaken
     for the beacon.
     """

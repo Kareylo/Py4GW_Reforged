@@ -47,12 +47,10 @@ KEY_PASSING_MS = 1_000
 KEY_EXPECTED_MS = 3_000
 
 L1_ENTRY_SHRINE: Point = (-18282.04, -8584.02)
-L1_MID_SHRINE: Point = (-14356.50, 2510.70)
 L1_LOCK: Point = (-13407.75, 3160.48)
 L1_EXIT: list[Point] = [(-18987.34, 682.49), (-19500.0, 520.0)]
 
 L2_ENTRY_SHRINE: Point = (-7223.29, 16120.60)
-L2_MID_SHRINE: Point = (5180.67, 12075.61)
 L2_LOCK: Point = (10402.06, 12451.32)
 L2_EXIT: list[Point] = [(16355.60, 8773.04), (16800.0, 8700.0)]
 
@@ -150,7 +148,6 @@ def _level_1_to_middle_shrine() -> list[BehaviorTree]:
         steps.open_lock(L1_LOCK, DUNGEON_LOCK_GADGET),
         steps.protective_spirits(interval_ms=2000),
         steps.fight_along([(-14222.16, 2473.59)], 'Through Level 1 Gate'),
-        steps.visit_beacon(L1_MID_SHRINE),
     ]
 
 
@@ -199,7 +196,6 @@ def _level_2_to_middle_shrine() -> list[BehaviorTree]:
             ],
             'To Middle Shrine',
         ),
-        steps.visit_beacon(L2_MID_SHRINE),
     ]
 
 
@@ -265,7 +261,6 @@ def _level_3_to_middle_shrine() -> list[BehaviorTree]:
             ],
             'To Middle Shrine',
         ),
-        steps.visit_beacon(L3_MID_SHRINE),
     ]
 
 
@@ -333,7 +328,6 @@ def _open_boss_gate() -> list[BehaviorTree]:
         BT.Move(L3_AFTER_FIRE_JETS, pause_on_combat=False, avoid_obstacles=False),
         BT.Wait(3000),
         steps.pass_gate(L3_BOSS_SHRINE, TAKE_BOSS_KEY),
-        steps.visit_beacon(L3_BOSS_SHRINE),
     ]
 
 

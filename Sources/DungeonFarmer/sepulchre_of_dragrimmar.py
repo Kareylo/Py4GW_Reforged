@@ -93,7 +93,7 @@ def _strength_and_first_jets() -> list[BehaviorTree]:
         ),
         steps.cross_jets((929.52, -5739.59)),
         steps.fight_along([(1726.21, -4467.45), (-109.0, -2543.0)], 'To Middle Shrine'),
-        steps.visit_beacon(L1_MID_SHRINE, OUTRUNNER_REMLOK_MODEL),
+        BT.Move(L1_MID_SHRINE, pause_on_combat=False, tolerance=steps.BEACON_APPROACH, avoid_obstacles=False),
     ]
 
 
@@ -185,7 +185,6 @@ def _to_boss_arena() -> list[BehaviorTree]:
         ),
         steps.unflag_heroes(),
         steps.fight_along([L2_ARENA_SHRINE], 'To Arena Shrine'),
-        steps.visit_beacon(L2_ARENA_SHRINE, OUTRUNNER_REMLOK_MODEL),
         BT.Wait(3000),
     ]
 

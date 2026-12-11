@@ -83,8 +83,6 @@ DUNGEON_ENTRANCE: list[Point] = [(-6739.38, 19095.68), (-6350.0, 19850.0)]
 
 L1_ENTRY_SHRINE: Point = (15126.76, 16660.75)
 L1_SECOND_SHRINE: Point = (5964.00, -1536.34)
-L1_THIRD_SHRINE: Point = (746.69, 5767.58)
-L1_NORTH_SHRINE: Point = (-9214.67, 14977.54)
 L1_FOURTH_SHRINE: Point = (-14915.67, 4244.40)
 L1_FIRST_KEG: Point = (8035.14, 2450.18)
 L1_FIRST_KEG_ROUTE: list[Point] = [(5867.48, 985.36), (5951.93, -76.28), (6469.46, -1240.35)]
@@ -124,7 +122,6 @@ L2_BOSS_LOCK: Point = (-19265.34, -944.16)
 L2_EXIT: list[Point] = [(-19285.65, -638.09), (-20200.0, -800.0)]
 
 L3_ENTRY_SHRINE: Point = (-16374.24, 17858.68)
-L3_BOSS_SHRINE: Point = (-16212.15, 5407.65)
 BOSS_LOOP: list[Point] = [(-15829.39, 11469.59), (-16949.02, 12267.45), (-17389.39, 10970.26)]
 CHEST_RADIUS = 4000.0
 
@@ -197,7 +194,6 @@ def _level_1_to_second_shrine() -> list[BehaviorTree]:
         # The next step checks the door, and blasts it again if needed.
         steps.best_effort('First Keg', _blast_first_door(), 'The first keg was not placed; trying again later.'),
         steps.fight_along([L1_SECOND_SHRINE], 'To Second Shrine'),
-        steps.visit_beacon(L1_SECOND_SHRINE),
     ]
 
 
@@ -269,7 +265,6 @@ def _level_1_to_third_shrine() -> list[BehaviorTree]:
         steps.open_lock(L1_BOSS_LOCK, BOSS_LOCK_GADGET),
         BT.Wait(3000),
         steps.pass_gate(L1_BEYOND_BOSS_LOCK, TAKE_L1_BOSS_KEY),
-        steps.visit_beacon(L1_THIRD_SHRINE),
     ]
 
 
@@ -297,7 +292,6 @@ def _level_1_to_fourth_shrine() -> list[BehaviorTree]:
                 ],
                 'To North Shrine',
             ),
-            steps.visit_beacon(L1_NORTH_SHRINE),
             steps.fight_along(
                 [
                     (-10767.18, 16533.16),
@@ -324,7 +318,6 @@ def _level_1_to_fourth_shrine() -> list[BehaviorTree]:
         ),
         BT.Selector(name='Reach Far Side', children=[over_bridge, around_bridge]),
         steps.fight_along([(-12683.95, 4878.77), (-14694.94, 4267.22)], 'To Fourth Shrine'),
-        steps.visit_beacon(L1_FOURTH_SHRINE),
     ]
 
 
@@ -441,7 +434,6 @@ def _level_2_to_second_shrine() -> list[BehaviorTree]:
             ],
             'To Second Shrine',
         ),
-        steps.visit_beacon(L2_SECOND_SHRINE),
     ]
 
 
@@ -466,7 +458,6 @@ def _level_2_to_third_shrine() -> list[BehaviorTree]:
             ],
             'To Third Shrine',
         ),
-        steps.visit_beacon(L2_THIRD_SHRINE),
     ]
 
 
@@ -484,7 +475,6 @@ def _level_2_to_fourth_shrine() -> list[BehaviorTree]:
             ],
             'To Fourth Shrine',
         ),
-        steps.visit_beacon(L2_FOURTH_SHRINE),
     ]
 
 
@@ -560,7 +550,6 @@ def _level_3_to_boss_shrine() -> list[BehaviorTree]:
             ],
             'To Boss Shrine',
         ),
-        steps.visit_beacon(L3_BOSS_SHRINE),
     ]
 
 

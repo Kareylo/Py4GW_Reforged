@@ -54,7 +54,6 @@ L1_EXIT: list[Point] = [(7255.23, -18253.97), (7550.0, -19200.0)]
 L2_ENTRY_SHRINE: Point = (-11101.04, -5560.44)
 L2_SECOND_SHRINE: Point = (-856.01, 11038.97)
 L2_THIRD_SHRINE: Point = (8557.63, 4301.30)
-L2_BOSS_SHRINE: Point = (19613.02, -11511.37)
 L2_BOSS_LOCK: Point = (17830.65, -6229.62)
 L2_THIRD_SHRINE_TO_KEY: list[Point] = [(8253.77, 3133.10), (9913.24, 652.08)]
 L2_KEY_GUARDS: list[Point] = [(9951.02, -1058.64), (9782.28, -1756.80)]
@@ -158,7 +157,6 @@ def _level_1_to_plant_shrine() -> list[BehaviorTree]:
             ],
             'Through The Plants',
         ),
-        steps.visit_beacon(L1_PLANT_SHRINE, GIRIFF_MODEL),
     ]
 
 
@@ -172,7 +170,6 @@ def _level_1_to_jets_shrine() -> list[BehaviorTree]:
         steps.fight_along([(-436.89, -7708.84)], 'To Fourth Poison Jets'),
         steps.cross_jets((-143.34, -8604.33)),
         steps.fight_along([L1_JETS_SHRINE], 'To Jets Shrine'),
-        steps.visit_beacon(L1_JETS_SHRINE, GIRIFF_MODEL),
     ]
 
 
@@ -219,7 +216,6 @@ def _level_2_to_second_shrine() -> list[BehaviorTree]:
             ],
             'To Second Shrine',
         ),
-        steps.visit_beacon(L2_SECOND_SHRINE, GIRIFF_MODEL),
     ]
 
 
@@ -239,7 +235,6 @@ def _level_2_to_third_shrine() -> list[BehaviorTree]:
         steps.fight_along([(7895.49, 7065.83), (8031.77, 6497.36)], 'Shrine Guards', flag_heroes=True),
         steps.unflag_heroes(),
         steps.fight_along([(8407.53, 4410.94)], 'Clear Third Shrine'),
-        steps.visit_beacon(L2_THIRD_SHRINE, GIRIFF_MODEL),
     ]
 
 
@@ -267,7 +262,6 @@ def _open_boss_gate() -> list[BehaviorTree]:
         BT.Wait(3000),
         steps.pass_gate((18098.64, -8507.48), TAKE_BOSS_KEY),
         steps.fight_along([(17490.98, -9776.90), (16685.33, -11711.93), (19597.70, -11594.93)], 'To Boss Shrine'),
-        steps.visit_beacon(L2_BOSS_SHRINE, GIRIFF_MODEL),
     ]
 
 

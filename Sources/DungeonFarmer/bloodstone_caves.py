@@ -52,7 +52,6 @@ SPARKFLY_CAVE_SHRINE: Point = (12646.60, -22987.58)
 CAVE_ENTRANCE: list[Point] = [(12093.81, -24293.28), (12052.11, -24859.48), (12080.0, -25900.0)]
 
 L1_ENTRY_SHRINE: Point = (9926.13, 17792.67)
-L1_MID_SHRINE: Point = (15034.13, 5142.16)
 L1_LOCK: Point = (18137.43, 15302.71)
 L1_BEYOND_LOCK: Point = (18233.63, 15881.13)
 L1_EXIT: list[Point] = [L1_BEYOND_LOCK, (19200.0, 15950.0)]
@@ -152,7 +151,6 @@ def _level_1_to_middle_shrine() -> list[BehaviorTree]:
         steps.collect_key(DUNGEON_KEY, KEY_PASSING_MS),
         steps.fight_along([(15032.22, 5172.97)], 'Clear Middle Shrine'),
         steps.collect_key(DUNGEON_KEY, KEY_EXPECTED_MS),
-        steps.visit_beacon(L1_MID_SHRINE),
     ]
 
 
@@ -202,7 +200,6 @@ def _level_2_to_second_shrine() -> list[BehaviorTree]:
             ],
             'To Second Shrine',
         ),
-        steps.visit_beacon(L2_SECOND_SHRINE),
     ]
 
 
@@ -220,7 +217,6 @@ def _level_2_to_third_shrine() -> list[BehaviorTree]:
         ),
         steps.cross_jets((12642.06, -3956.07)),
         steps.fight_along([L2_THIRD_SHRINE], 'To Third Shrine'),
-        steps.visit_beacon(L2_THIRD_SHRINE),
     ]
 
 
@@ -256,7 +252,6 @@ def _level_3_to_middle_shrine() -> list[BehaviorTree]:
         steps.cross_jets((-7058.07, -16496.05)),
         steps.cross_jets((-8463.90, -16125.15)),
         steps.fight_along([L3_MID_SHRINE], 'To Middle Shrine'),
-        steps.visit_beacon(L3_MID_SHRINE),
     ]
 
 
