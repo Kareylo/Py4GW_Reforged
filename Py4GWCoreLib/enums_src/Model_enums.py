@@ -16,6 +16,7 @@ class AgentModelID(IntEnum):
     CRYSTAL_ETTIN = 6871
     LATHAM = 6429
     BUDGER_BLACKPOWDER = 6230 # in Heart of the Shiverpeaks
+    COMMANDER_HIXX = 6756
     
 class GadgetModelID(IntEnum):
     CHEST_HIDDEN_STASH = 9 #ID for Hidden Stash (Pre-Searing)
@@ -35,11 +36,12 @@ class GadgetModelID(IntEnum):
     CHEST_DUNGEON_DARKRIME_DELVES = 8925 #ID for Darkrime Delves
     CHEST_DUNGEON_HEART_OF_THE_SHIVERPEAKS = 8931 #ID for Heart of the Shiverpeaks
     CHEST_DUNGEON_VLOXEN_EXCAVATIONS = 8930 #ID for Vloxen Excavations
+    CHEST_DUNGEON_ARACHNIS_HAUNT = 8936 #ID for Arachni's Haunt
 
     BURIED_TREASURE_THE_MIRROR_OF_LYSS = 7465
     BURIED_TREASURE_NIGHTFALLEN_JAHAI_AND_DOMAIN_OF_PAIN_AND_KODLONU_HAMLET = 7466
 
-    LOCK_DUNGEON_KEY_ROOM = 8727 #ID for boss key room lock (Cathedral of Flames) and Level 1 gate (Darkrime Delves)
+    LOCK_DUNGEON_KEY_ROOM = 8727 #ID for boss key room lock (Cathedral of Flames) and Level 1 gates (Darkrime Delves and Arachni's Haunt)
     LOCK_DUNGEON = 8728 #ID for locks opened with a Dungeon Key
     LOCK_DUNGEON_BOSS_BOGROOT_GROWTHS = 8729 #ID for boss locks of Bogroot Growths and Vloxen Excavations
     LOCK_DUNGEON_BOSS_CATHEDRAL_OF_FLAMES = 8730 #ID for boss locks of Cathedral of Flames and Darkrime Delves
@@ -951,6 +953,7 @@ class ModelID(IntEnum):
     Ascalonian_Key = 5966
     Assassin_Elite_Tome = 21786
     Assassin_Tome = 21796
+    Asura_Flame_Staff = 24350
     Asura_Mini = 22189
     Augmented_Flesh = 826
     Aureate_Blade = 2124

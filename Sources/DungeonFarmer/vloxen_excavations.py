@@ -125,8 +125,6 @@ BOSS_LOOP: list[Point] = [
 ]
 CHEST_RADIUS = 5000.0
 
-REVIVED_AT_SHRINE_RADIUS = 1500.0
-
 TAKE_L1_BOSS_KEY = 'Level 1 - Boss Key'
 TAKE_DUNGEON_KEY = 'Level 2 - Dungeon Key'
 TAKE_L3_BOSS_KEY = 'Level 3 - Boss Key'
@@ -183,25 +181,11 @@ def _if_revived_at(shrine: Point, way_back: Callable[[], BehaviorTree]) -> Behav
     """Walk `way_back` only when a death sent the party back to `shrine`; keys are kept."""
 
     def _build(_node: BehaviorTree.Node) -> BehaviorTree:
-        if steps.near(shrine, REVIVED_AT_SHRINE_RADIUS):
+        if steps.near(shrine, steps.REVIVED_AT_SHRINE_RADIUS):
             return way_back()
         return BT.Succeeder('NotRevived')
 
     return BT.Subtree('Way Back From Shrine', _build)
-
-
-def _go_back_if_revived_earlier(map_id: int, step_name: str) -> BehaviorTree:
-    """Restart from the step of the shrine the party stands at, when `step_name` starts further along."""
-
-    def _build(_node: BehaviorTree.Node) -> BehaviorTree:
-        for shrine, first_step in STEPS_FROM_SHRINES[map_id]:
-            if first_step == step_name:
-                break
-            if steps.near(shrine, REVIVED_AT_SHRINE_RADIUS):
-                return steps.restart_from(first_step, f"The party was revived before the start of '{step_name}'.")
-        return BT.Succeeder('NotRevivedEarlier')
-
-    return BT.Subtree('Check Revival Shrine', _build)
 
 
 # region Level 1
@@ -312,7 +296,7 @@ def _search_gear_along(points: Sequence[Point], name: str) -> list[BehaviorTree]
     return [
         child
         for point in points
-        for child in (steps.fight_along([point], name), steps.collect_gear(MASTER_GEAR, ITEM_PASSING_MS))
+        for child in (steps.fight_along([point], name), steps.collect_bundle(MASTER_GEAR, ITEM_PASSING_MS, 'Gear'))
     ]
 
 
@@ -486,7 +470,7 @@ def _take_level_3_boss_key() -> list[BehaviorTree]:
 def _open_boss_gate() -> list[BehaviorTree]:
     def _approach(_node: BehaviorTree.Node) -> BehaviorTree:
         # After a death the boss key is kept, and the last shrine is next to the lock.
-        if steps.near(L3_LAST_SHRINE, REVIVED_AT_SHRINE_RADIUS):
+        if steps.near(L3_LAST_SHRINE, steps.REVIVED_AT_SHRINE_RADIUS):
             return BT.Succeeder('AlreadyNearBossLock')
         return steps.fight_along([(825.54, -7097.56), (-446.09, -9633.60)], 'Leave Boss Key Room')
 
@@ -525,7 +509,9 @@ def _build_steps(dungeon: Dungeon) -> list[Step]:
         return name, lambda: steps.on_map(dungeon, map_id, name, build())
 
     def _route_step(name: str, map_id: int, build: Callable[[], list[BehaviorTree]]) -> Step:
-        return _step(name, map_id, lambda: [_go_back_if_revived_earlier(map_id, name), *build()])
+        return _step(
+            name, map_id, lambda: [steps.go_back_if_revived_earlier(name, STEPS_FROM_SHRINES[map_id]), *build()]
+        )
 
     def _blessing(name: str, map_id: int, shrine: Point) -> Step:
         return _step(

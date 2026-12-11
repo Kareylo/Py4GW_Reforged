@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from . import arachnis_haunt
 from . import bloodstone_caves
 from . import bogroot_growths
 from . import cathedral_of_flames
@@ -21,6 +22,7 @@ DUNGEONS: tuple[Dungeon, ...] = (
     darkrime_delves.DUNGEON,
     heart_of_the_shiverpeaks.DUNGEON,
     vloxen_excavations.DUNGEON,
+    arachnis_haunt.DUNGEON,
 )
 
 

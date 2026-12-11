@@ -12,6 +12,7 @@ failure, the *current named step* is restarted. Two rules follow for dungeons:
 from __future__ import annotations
 
 import math
+import random
 from collections.abc import Callable
 from collections.abc import Sequence
 
@@ -29,6 +30,7 @@ from Py4GWCoreLib.Map import Map
 from Py4GWCoreLib.Party import Party
 from Py4GWCoreLib.Player import Player
 from Py4GWCoreLib.py4gwcorelib_src.BehaviorTree import BehaviorTree
+from Py4GWCoreLib.py4gwcorelib_src.system_settings.loot_filters import LootFilters
 from Py4GWCoreLib.py4gwcorelib_src.Utils import Utils
 from Py4GWCoreLib.Routines import Routines
 from Sources.ApoSource.ApoBottingLib import wrappers as BT
@@ -73,8 +75,18 @@ HERO_CROSSING_TIMEOUT_MS = 15_000
 HERO_CROSSED_RADIUS = 200.0
 PASSAGE_RADIUS = 300.0
 PASSAGE_TIMEOUT_MS = 10_000
+MOVE_JITTER = 50.0
+DROP_INTERVAL_MS = 1_000
 GEARBOX_ATTEMPTS = 3
+# The player walks the last steps after a click; whatever moves them before the gadget is used cancels it.
+GEARBOX_CLICK_MS = 5_000
+EGG_BURN_MS = 2_500
 GEAR_EXPECTED_MS = 3_000
+BUNDLE_PASSING_MS = 500
+WEB_ATTEMPTS = 4
+EGG_SEARCH_RADIUS = 2000.0
+EGG_HATCH_MS = 2_500
+REVIVED_AT_SHRINE_RADIUS = 1500.0
 KEG_SEARCH_RADIUS = 2000.0
 KEG_REACH = 400.0
 KEG_ORDER_INTERVAL_MS = 1_500
@@ -124,6 +136,24 @@ def restart_from(step_name: str, reason: str) -> BehaviorTree:
 
 def restart_run(reason: str) -> BehaviorTree:
     return restart_from(TOWN_STEP, reason)
+
+
+def go_back_if_revived_earlier(step_name: str, steps_from_shrines: Sequence[tuple[Point, str]]) -> BehaviorTree:
+    """Restart from the step of the shrine the party stands at, when `step_name` starts further along.
+
+    A wipe revives the party at the nearest shrine, which can be several doors behind the running step.
+    `steps_from_shrines` lists the shrines of the level with the step that starts there, in route order.
+    """
+
+    def _build(_node: BehaviorTree.Node) -> BehaviorTree:
+        for shrine, first_step in steps_from_shrines:
+            if first_step == step_name:
+                break
+            if near(shrine, REVIVED_AT_SHRINE_RADIUS):
+                return restart_from(first_step, f"The party was revived before the start of '{step_name}'.")
+        return BT.Succeeder('NotRevivedEarlier')
+
+    return BT.Subtree('Check Revival Shrine', _build)
 
 
 def stop_bot(reason: str) -> BehaviorTree:
@@ -791,17 +821,172 @@ def collect_key(model_id: int, wait_ms: int, label: str = 'Key') -> BehaviorTree
     )
 
 
-def collect_gear(model_id: int, wait_ms: int) -> BehaviorTree:
-    """Pick up a gear lying around, which is then carried in hand, unless the player already holds one."""
+def _hands_full() -> BehaviorTree:
+    return BehaviorTree(
+        BehaviorTree.ConditionNode(name='HandsFull', condition_fn=lambda: Agent.IsHoldingItem(Player.GetAgentID()))
+    )
+
+
+def never_loot(model_id: int) -> BehaviorTree:
+    """Make looting ignore an item carried in hand; `collect_bundle` still picks it up.
+
+    With two of them around, taking one drops the other, and looting swaps them forever.
+    The change lasts for the session and leaves the user's saved loot filters alone.
+    """
+
+    def _ignore() -> BehaviorTree.NodeState:
+        LootFilters().blacklist_model(model_id)
+        return _State.SUCCESS
+
+    return BehaviorTree(BehaviorTree.ActionNode(name='NeverLoot', action_fn=_ignore))
+
+
+def collect_bundle(model_id: int, wait_ms: int, label: str) -> BehaviorTree:
+    """Pick up an item carried in hand, such as a gear, unless the player already holds one."""
     return BT.Selector(
-        name='Collect Gear',
+        name=f'Collect {label}',
         children=[
-            BehaviorTree(
-                BehaviorTree.ConditionNode(
-                    name='HandsFull', condition_fn=lambda: Agent.IsHoldingItem(Player.GetAgentID())
-                )
-            ),
-            collect_key(model_id, wait_ms, label='Gear'),
+            _hands_full(),
+            collect_key(model_id, wait_ms, label),
+        ],
+    )
+
+
+def _drop_in_battle(child: BehaviorTree, model_id: int, label: str) -> BehaviorTree:
+    """Run `child`, dropping the item in hand when a battle starts and taking it back once it is over.
+
+    An item in hand replaces the weapon. `child` is told to stand still, rather than not run
+    at all, while the item is fetched: its own timeouts then leave that time out.
+    """
+    drop = BT.DropBundle()
+    pick_up = collect_key(model_id, BUNDLE_PASSING_MS, label)
+    carried = False
+    last_fight_ms: int | None = None
+    last_drop_ms: int | None = None
+    dropping = False
+
+    def _run(node: BehaviorTree.Node) -> BehaviorTree.NodeState:
+        nonlocal carried, last_fight_ms, last_drop_ms, dropping
+        now = int(Utils.GetBaseTimestamp())
+        holding = Agent.IsHoldingItem(Player.GetAgentID())
+        fetching = False
+        if _dead_or_fighting(node):
+            last_fight_ms = now
+            pick_up.reset()
+            if holding:
+                carried = True
+                if last_drop_ms is None or now - last_drop_ms >= DROP_INTERVAL_MS:
+                    last_drop_ms = now
+                    dropping = True
+        elif holding:
+            carried = True
+        elif carried:
+            fetching = True
+            if last_fight_ms is None or now - last_fight_ms >= BATTLE_OVER_AFTER_MS:
+                pick_up.blackboard = node.blackboard
+                # Given up after one try: the caller decides what a lost item means.
+                carried = pick_up.tick() == _State.RUNNING
+        if dropping:
+            # Nothing else runs meanwhile: a `child` ending here would leave the drop key down.
+            dropping = drop.tick() == _State.RUNNING
+            return _State.RUNNING
+
+        paused = node.blackboard.get('PAUSE_MOVEMENT', False)
+        if fetching:
+            node.blackboard['PAUSE_MOVEMENT'] = True
+        child.blackboard = node.blackboard
+        result = child.tick()
+        node.blackboard['PAUSE_MOVEMENT'] = paused
+        return result
+
+    return BehaviorTree(BehaviorTree.ActionNode(name='DropInBattle', action_fn=_run))
+
+
+def carry_along(points: Sequence[Point], name: str, model_id: int, label: str) -> BehaviorTree:
+    """`fight_along` with an item in hand, put down during battles and taken along again afterwards."""
+    return BT.Sequence(
+        name=name,
+        children=[
+            child
+            for point in points
+            for child in (
+                _drop_in_battle(fight_along([point], name), model_id, label),
+                collect_bundle(model_id, BUNDLE_PASSING_MS, label),
+            )
+        ],
+    )
+
+
+def burn_web(stand: Point, beyond: Point, staff_model_id: int) -> BehaviorTree:
+    """Burn the spider web between `stand` and `beyond` by walking into it with a flame staff.
+
+    The walk is tried even without a staff: after a wipe the web can already be burnt.
+    """
+
+    def _attempt() -> BehaviorTree:
+        return BT.Sequence(
+            name='Try Web',
+            children=[
+                collect_bundle(staff_model_id, BUNDLE_PASSING_MS, 'Flame Staff'),
+                carry_along([stand], 'To Web', staff_model_id, 'Flame Staff'),
+                walk_through(beyond),
+                carry_along([beyond], 'Clear After Web', staff_model_id, 'Flame Staff'),
+            ],
+        )
+
+    return BT.Selector(
+        name='Burn Web',
+        children=[
+            *[_attempt() for _ in range(WEB_ATTEMPTS)],
+            restart_run(f'The spider web before {beyond} does not burn. Is the flame staff lost?'),
+        ],
+    )
+
+
+def burn_eggs(stand: Point, gadget_ids: Sequence[int], staff_model_id: int) -> BehaviorTree:
+    """Burn the spider eggs around `stand` one by one with a flame staff, killing what hatches in between.
+
+    Eggs already gone are skipped. Without a staff the run starts over: the dungeon cannot be finished.
+    """
+
+    def _burn(gadget_id: int) -> BehaviorTree:
+        def _build(_node: BehaviorTree.Node) -> BehaviorTree:
+            if not Routines.Agents.GetNearestGadgetByID(gadget_id, EGG_SEARCH_RADIUS):
+                return BT.Succeeder('NoEggHere')
+            return BT.Selector(
+                name='Burn Egg',
+                children=[
+                    BT.Sequence(
+                        name='Burn Egg With Staff',
+                        children=[
+                            collect_bundle(staff_model_id, BUNDLE_PASSING_MS, 'Flame Staff'),
+                            _hands_full(),
+                            best_effort(
+                                'Use Staff On Egg',
+                                BT.MoveAndInteractWithGadget(
+                                    gadget_id=gadget_id,
+                                    search_distance=EGG_SEARCH_RADIUS,
+                                    interaction_count=1,
+                                    interaction_interval_ms=EGG_BURN_MS,
+                                    timeout_ms=15_000,
+                                ),
+                                f'Spider egg {gadget_id} could not be used.',
+                            ),
+                            BT.Wait(EGG_HATCH_MS),
+                            carry_along([stand], 'Kill Hatched Spiders', staff_model_id, 'Flame Staff'),
+                        ],
+                    ),
+                    restart_run('The flame staff is lost and spider eggs are left.'),
+                ],
+            )
+
+        return BT.Subtree(f'Spider Egg {gadget_id}', _build)
+
+    return BT.Sequence(
+        name='Burn Eggs',
+        children=[
+            BT.Move(stand, pause_on_combat=False, avoid_obstacles=False),
+            *[_burn(gadget_id) for gadget_id in gadget_ids],
         ],
     )
 
@@ -819,7 +1004,7 @@ def open_gearbox(
         return BT.Sequence(
             name='Try Gearbox',
             children=[
-                collect_gear(gear_model_id, GEAR_EXPECTED_MS),
+                collect_bundle(gear_model_id, GEAR_EXPECTED_MS, 'Gear'),
                 BT.Move(position, pause_on_combat=False, tolerance=100.0, avoid_obstacles=False),
                 best_effort(
                     'Use Gearbox',
@@ -827,7 +1012,7 @@ def open_gearbox(
                         gadget_id=gadget_id,
                         search_distance=LOCK_SEARCH_RADIUS,
                         interaction_count=1,
-                        account_settle_ms=5000,
+                        interaction_interval_ms=GEARBOX_CLICK_MS,
                         timeout_ms=15_000,
                     ),
                     'The gearbox could not be used; trying the door anyway.',
@@ -866,7 +1051,6 @@ def open_lock(position: Point, gadget_id: int) -> BehaviorTree:
                     search_distance=LOCK_SEARCH_RADIUS,
                     interaction_count=2,
                     interaction_interval_ms=1000,
-                    account_settle_ms=2000,
                     timeout_ms=30_000,
                 ),
                 'The lock could not be used; trying the gate anyway.',
@@ -894,6 +1078,8 @@ def walk_through(beyond: Point) -> BehaviorTree:
     """Walk straight to `beyond`, failing when a closed door or a raised bridge is in the way.
 
     Time spent dead or fighting does not count: it says nothing about the passage.
+    Each order aims at a slightly different point: one repeated unchanged left the player
+    standing before a spider web that was already burnt.
     """
     started_ms: int | None = None
 
@@ -911,7 +1097,9 @@ def walk_through(beyond: Point) -> BehaviorTree:
         elif now - started_ms >= PASSAGE_TIMEOUT_MS:
             started_ms = None
             return _State.FAILURE
-        Player.Move(beyond[0], beyond[1])
+        Player.Move(
+            beyond[0] + random.uniform(-MOVE_JITTER, MOVE_JITTER), beyond[1] + random.uniform(-MOVE_JITTER, MOVE_JITTER)
+        )
         return _State.RUNNING
 
     return BehaviorTree(BehaviorTree.WaitUntilNode(name='WalkThrough', condition_fn=_go, throttle_interval_ms=500))
@@ -1064,7 +1252,7 @@ def pull_lever(position: Point, gadget_id: int) -> BehaviorTree:
                     gadget_id=gadget_id,
                     search_distance=LOCK_SEARCH_RADIUS,
                     interaction_count=1,
-                    account_settle_ms=1000,
+                    interaction_interval_ms=1000,
                     timeout_ms=10_000,
                 ),
             ],
@@ -1352,15 +1540,24 @@ def loot_end_chest(gadget_id: int, quest_item_model_id: int = 0) -> BehaviorTree
     )
 
 
-def collect_rewards(dungeon: Dungeon, npc_model_id: int, dialog_id: int, chest_gadget_id: int) -> BehaviorTree:
+def collect_rewards(
+    dungeon: Dungeon, npc_model_id: int, dialog_id: int, chest_gadget_id: int, chest_first: bool = False
+) -> BehaviorTree:
+    """Take the quest reward from the NPC in the dungeon and loot the end chest.
+
+    `chest_first` is for dungeons that send the party back to town as soon as the reward is taken.
+    """
+
     def _npc_here() -> BehaviorTree.NodeState:
         here = any(int(Agent.GetModelID(npc) or 0) == npc_model_id for npc in AgentArray.GetNPCMinipetArray())
         return _State.SUCCESS if here else _State.RUNNING
 
+    chest = loot_end_chest(chest_gadget_id)
     return BT.Sequence(
         name='Collect Rewards',
         children=[
             BT.Wait(3000),
+            *([chest] if chest_first else []),
             # The quest log can lag behind the death of the boss.
             best_effort(
                 'Quest Completion',
@@ -1389,7 +1586,7 @@ def collect_rewards(dungeon: Dungeon, npc_model_id: int, dialog_id: int, chest_g
                 'The quest reward could not be taken.',
             ),
             record_result(dungeon),
-            loot_end_chest(chest_gadget_id),
+            *([] if chest_first else [chest]),
         ],
     )
 
