@@ -71,6 +71,13 @@ FROZEN_SOIL_RADIUS = Range.Spirit.value
 CALL_SPIRIT_INTERVAL_MS = 2_000
 HERO_CROSSING_TIMEOUT_MS = 15_000
 HERO_CROSSED_RADIUS = 200.0
+PASSAGE_RADIUS = 300.0
+PASSAGE_TIMEOUT_MS = 10_000
+KEG_SEARCH_RADIUS = 2000.0
+KEG_REACH = 400.0
+KEG_ORDER_INTERVAL_MS = 1_500
+KEG_TIMEOUT_MS = 20_000
+KEG_FUSE_MS = 7_000
 
 # Skills of the Ritualist build, cast ahead of traps and big fights.
 SHELTER = 982
@@ -801,6 +808,114 @@ def pass_gate(beyond: Point, key_step: str) -> BehaviorTree:
             fight_along([beyond], 'Through Gate'),
             restart_from(key_step, f'The gate before {beyond} is still closed.'),
         ],
+    )
+
+
+def _dead_or_fighting(node: BehaviorTree.Node) -> bool:
+    return bool(node.blackboard.get('COMBAT_ACTIVE', False)) or Agent.IsDead(Player.GetAgentID())
+
+
+def walk_through(beyond: Point) -> BehaviorTree:
+    """Walk straight to `beyond`, failing when a closed door or a raised bridge is in the way.
+
+    Time spent dead or fighting does not count: it says nothing about the passage.
+    """
+    started_ms: int | None = None
+
+    def _go(node: BehaviorTree.Node) -> BehaviorTree.NodeState:
+        nonlocal started_ms
+        now = int(Utils.GetBaseTimestamp())
+        if _dead_or_fighting(node):
+            started_ms = None
+            return _State.RUNNING
+        if near(beyond, PASSAGE_RADIUS):
+            started_ms = None
+            return _State.SUCCESS
+        if started_ms is None:
+            started_ms = now
+        elif now - started_ms >= PASSAGE_TIMEOUT_MS:
+            started_ms = None
+            return _State.FAILURE
+        Player.Move(beyond[0], beyond[1])
+        return _State.RUNNING
+
+    return BehaviorTree(BehaviorTree.WaitUntilNode(name='WalkThrough', condition_fn=_go, throttle_interval_ms=500))
+
+
+def _take_keg(stand: Point, gadget_id: int) -> BehaviorTree:
+    started_ms: int | None = None
+    last_order_ms = 0
+    orders = 0
+
+    def _take(node: BehaviorTree.Node) -> BehaviorTree.NodeState:
+        nonlocal started_ms, last_order_ms, orders
+        now = int(Utils.GetBaseTimestamp())
+        if _dead_or_fighting(node):
+            started_ms = None
+            return _State.RUNNING
+        # A carried keg replaces the weapon.
+        if orders and near(stand, KEG_REACH) and Agent.IsHoldingItem(Player.GetAgentID()):
+            started_ms = None
+            orders = 0
+            return _State.SUCCESS
+        if started_ms is None:
+            started_ms = now
+        elif now - started_ms >= KEG_TIMEOUT_MS:
+            started_ms = None
+            orders = 0
+            return _State.FAILURE
+        keg = Routines.Agents.GetNearestGadgetByID(gadget_id, KEG_SEARCH_RADIUS)
+        if keg and (not orders or now - last_order_ms >= KEG_ORDER_INTERVAL_MS):
+            Player.Interact(keg, False)
+            last_order_ms = now
+            orders += 1
+        return _State.RUNNING
+
+    return BT.Sequence(
+        name='Take Keg',
+        children=[
+            BT.Move(stand, pause_on_combat=False, avoid_obstacles=False),
+            BehaviorTree(BehaviorTree.WaitUntilNode(name='PickUpKeg', condition_fn=_take, throttle_interval_ms=250)),
+            BT.Wait(1000),
+        ],
+    )
+
+
+def blast_door(stand: Point, gadget_id: int, route: Sequence[Point], door: Point) -> BehaviorTree:
+    """Carry a powder keg from `stand` along `route`, drop it at `door` and wait for the explosion.
+
+    Whether the door opened only shows by walking through it: see `walk_through`.
+    """
+    return BT.Sequence(
+        name='Blast Door',
+        children=[
+            _take_keg(stand, gadget_id),
+            fight_along(route, 'Carry Keg'),
+            BT.Move(door, pause_on_combat=False, tolerance=100.0, avoid_obstacles=False),
+            BT.DropBundle(),
+            BT.Wait(KEG_FUSE_MS),
+        ],
+    )
+
+
+def pull_lever(position: Point, gadget_id: int) -> BehaviorTree:
+    """Pull the lever near `position` once; a second click could undo the first."""
+    return best_effort(
+        'Pull Lever',
+        BT.Sequence(
+            name='Reach And Pull Lever',
+            children=[
+                BT.Move(position, pause_on_combat=False, tolerance=100.0, avoid_obstacles=False),
+                BT.MoveAndInteractWithGadget(
+                    gadget_id=gadget_id,
+                    search_distance=LOCK_SEARCH_RADIUS,
+                    interaction_count=1,
+                    account_settle_ms=1000,
+                    timeout_ms=10_000,
+                ),
+            ],
+        ),
+        'The lever could not be pulled; trying the passage anyway.',
     )
 
 

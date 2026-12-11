@@ -5,6 +5,7 @@ from __future__ import annotations
 from . import bloodstone_caves
 from . import bogroot_growths
 from . import cathedral_of_flames
+from . import darkrime_delves
 from . import frostmaws_burrows
 from . import sepulchre_of_dragrimmar
 from .model import Dungeon
@@ -15,6 +16,7 @@ DUNGEONS: tuple[Dungeon, ...] = (
     bogroot_growths.DUNGEON,
     bloodstone_caves.DUNGEON,
     frostmaws_burrows.DUNGEON,
+    darkrime_delves.DUNGEON,
 )
 
 

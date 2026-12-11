@@ -31,14 +31,18 @@ class GadgetModelID(IntEnum):
     CHEST_DUNGEON_CATHEDRAL_OF_FLAMES = 8923 #ID for Cathedral of Flames
     CHEST_DUNGEON_BLOODSTONE_CAVES = 8933 #ID for Bloodstone Caves
     CHEST_DUNGEON_FROSTMAWS_BURROWS = 8926 #ID for Frostmaw's Burrows
+    CHEST_DUNGEON_DARKRIME_DELVES = 8925 #ID for Darkrime Delves
 
     BURIED_TREASURE_THE_MIRROR_OF_LYSS = 7465
     BURIED_TREASURE_NIGHTFALLEN_JAHAI_AND_DOMAIN_OF_PAIN_AND_KODLONU_HAMLET = 7466
 
-    LOCK_DUNGEON_KEY_ROOM = 8727 #ID for boss key room lock (Cathedral of Flames)
+    LOCK_DUNGEON_KEY_ROOM = 8727 #ID for boss key room lock (Cathedral of Flames) and Level 1 gate (Darkrime Delves)
     LOCK_DUNGEON = 8728 #ID for locks opened with a Dungeon Key
     LOCK_DUNGEON_BOSS_BOGROOT_GROWTHS = 8729 #ID for boss lock of Bogroot Growths
-    LOCK_DUNGEON_BOSS_CATHEDRAL_OF_FLAMES = 8730 #ID for boss lock of Cathedral of Flames
+    LOCK_DUNGEON_BOSS_CATHEDRAL_OF_FLAMES = 8730 #ID for boss locks of Cathedral of Flames and Darkrime Delves
+
+    DWARVEN_POWDER_KEG_DARKRIME_DELVES = 8608 #ID for the powder keg stands of Darkrime Delves
+    LEVER_DUNGEON_DARKRIME_DELVES = 9095 #ID for the ice spout lever of Darkrime Delves
     
 SPIRIT_OFFSET = 51
 class SpiritModelID(IntEnum):
