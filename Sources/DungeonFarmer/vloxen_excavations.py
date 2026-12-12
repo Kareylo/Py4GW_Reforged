@@ -201,6 +201,8 @@ def _cross_rock_path() -> BehaviorTree:
         name='Cross Rock Path',
         children=[
             steps.pull_enemies_to_flag(lambda: L1_ROCK_PATH, L1_BEFORE_ROCK, timeout_ms=20_000),
+            # The pull sets the rock rolling; let it pass before anyone walks back in.
+            BT.Wait(10_000),
             steps.hold_fire(),
             steps.flag_heroes_at(L1_BEYOND_ROCK, held_in_battle=True),
             BT.Move(L1_ROCK_PATH, pause_on_combat=False, avoid_obstacles=False),
