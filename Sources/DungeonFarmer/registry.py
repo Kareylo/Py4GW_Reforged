@@ -9,6 +9,7 @@ from . import cathedral_of_flames
 from . import darkrime_delves
 from . import frostmaws_burrows
 from . import heart_of_the_shiverpeaks
+from . import oolas_lab
 from . import sepulchre_of_dragrimmar
 from . import vloxen_excavations
 from .model import Dungeon
@@ -23,6 +24,7 @@ DUNGEONS: tuple[Dungeon, ...] = (
     heart_of_the_shiverpeaks.DUNGEON,
     vloxen_excavations.DUNGEON,
     arachnis_haunt.DUNGEON,
+    oolas_lab.DUNGEON,
 )
 
 

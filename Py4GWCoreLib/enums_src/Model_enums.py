@@ -17,6 +17,7 @@ class AgentModelID(IntEnum):
     LATHAM = 6429
     BUDGER_BLACKPOWDER = 6230 # in Heart of the Shiverpeaks
     COMMANDER_HIXX = 6756
+    MALFUNCTIONING_ENDURING_GOLEM = 6885 # in Oola's Lab
     
 class GadgetModelID(IntEnum):
     CHEST_HIDDEN_STASH = 9 #ID for Hidden Stash (Pre-Searing)
@@ -37,11 +38,12 @@ class GadgetModelID(IntEnum):
     CHEST_DUNGEON_HEART_OF_THE_SHIVERPEAKS = 8931 #ID for Heart of the Shiverpeaks
     CHEST_DUNGEON_VLOXEN_EXCAVATIONS = 8930 #ID for Vloxen Excavations
     CHEST_DUNGEON_ARACHNIS_HAUNT = 8936 #ID for Arachni's Haunt
+    CHEST_DUNGEON_OOLAS_LAB = 8935 #ID for Oola's Lab
 
     BURIED_TREASURE_THE_MIRROR_OF_LYSS = 7465
     BURIED_TREASURE_NIGHTFALLEN_JAHAI_AND_DOMAIN_OF_PAIN_AND_KODLONU_HAMLET = 7466
 
-    LOCK_DUNGEON_KEY_ROOM = 8727 #ID for boss key room lock (Cathedral of Flames) and Level 1 gates (Darkrime Delves and Arachni's Haunt)
+    LOCK_DUNGEON_KEY_ROOM = 8727 #ID for boss key room lock (Cathedral of Flames) and Level 1 gates (Darkrime Delves, Arachni's Haunt and Oola's Lab)
     LOCK_DUNGEON = 8728 #ID for locks opened with a Dungeon Key
     LOCK_DUNGEON_BOSS_BOGROOT_GROWTHS = 8729 #ID for boss locks of Bogroot Growths and Vloxen Excavations
     LOCK_DUNGEON_BOSS_CATHEDRAL_OF_FLAMES = 8730 #ID for boss locks of Cathedral of Flames and Darkrime Delves
@@ -1270,6 +1272,7 @@ class ModelID(IntEnum):
     Flask_Of_Firewater = 2513
     Fleshreaver_Morsel = 27062
     Flowstone_Elemental_Mini = 32525
+    Flux_Matrix = 22782
     Focus_Core = 15551
     Forbidden_Key = 6534
     Forest_Minotaur_Horn = 440
