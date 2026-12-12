@@ -670,31 +670,38 @@ def use_summoning_stone() -> BehaviorTree:
 
 
 def cast_hero_skills(hero_id: int, skill_ids: Sequence[int], interval_ms: int) -> BehaviorTree:
-    """Have one hero cast skills ahead of a trap, skipping any that is not on its bar."""
+    """Have one hero cast skills ahead of a trap, skipping any that is not on its bar.
 
-    def _cast(skill_id: int) -> BehaviorTree.NodeState:
+    Skills the party cannot cast cost no time: without the hero, nothing waits.
+    """
+
+    def _build(_node: BehaviorTree.Node) -> BehaviorTree:
         position = int(Party.GetHeroIndex(hero_id))
-        if position:
-            skillbar = GLOBAL_CACHE.SkillBar.GetHeroSkillbar(position)
-            for slot, skill in enumerate(skillbar or [], start=1):
-                if int(skill.id.id) == skill_id:
-                    GLOBAL_CACHE.SkillBar.HeroUseSkill(Player.GetAgentID(), slot, position)
-                    break
-        return _State.SUCCESS
+        skillbar = GLOBAL_CACHE.SkillBar.GetHeroSkillbar(position) if position else []
+        slots = {int(skill.id.id): slot for slot, skill in enumerate(skillbar or [], start=1)}
+        castable = [skill_id for skill_id in skill_ids if skill_id in slots]
+        if not castable:
+            return BT.Succeeder('NoHeroSkills')
 
-    return BehaviorTree(
-        BehaviorTree.SequenceNode(
-            name='CastHeroSkills',
-            children=[
-                BehaviorTree.ActionNode(
-                    name=f'HeroCast({skill_id})',
-                    action_fn=lambda skill_id=skill_id: _cast(skill_id),
-                    aftercast_ms=interval_ms,
-                )
-                for skill_id in skill_ids
-            ],
+        def _cast(slot: int) -> BehaviorTree.NodeState:
+            GLOBAL_CACHE.SkillBar.HeroUseSkill(Player.GetAgentID(), slot, position)
+            return _State.SUCCESS
+
+        return BehaviorTree(
+            BehaviorTree.SequenceNode(
+                name='CastHeroSkills',
+                children=[
+                    BehaviorTree.ActionNode(
+                        name=f'HeroCast({skill_id})',
+                        action_fn=lambda slot=slots[skill_id]: _cast(slot),
+                        aftercast_ms=interval_ms,
+                    )
+                    for skill_id in castable
+                ],
+            )
         )
-    )
+
+    return BT.Subtree('Cast Hero Skills', _build)
 
 
 def protective_spirits(interval_ms: int) -> BehaviorTree:
