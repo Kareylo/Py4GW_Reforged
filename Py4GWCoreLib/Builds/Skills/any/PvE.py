@@ -38,6 +38,8 @@ ALCOHOL_MODEL_IDS = (
 class PvE:
     def __init__(self, build: BuildMgr) -> None:
         self.build: BuildMgr = build
+        # Foe id -> monotonic time its Asuran Scan is assumed gone (foe hexes may not read back).
+        self._asuran_scan_until: dict[int, float] = {}
 
     def _get_drunk_level(self) -> int:
         try:
@@ -78,6 +80,63 @@ class PvE:
             log=False,
             aftercast_delay=250,
         ))
+
+    def Asuran_Scan(
+        self,
+        target_agent_id: int,
+        *,
+        assume_active_s: float = 9.0,
+        aftercast_delay: int = 250,
+    ) -> BuildCoroutine:
+        """Hex the given foe so attacks cannot miss it; skipped while the last scan on it should last."""
+        import time
+
+        from Py4GWCoreLib import Agent
+
+        asuran_scan_id: int = Skill.GetID("Asuran_Scan")
+
+        if not self.build.IsSkillEquipped(asuran_scan_id):
+            return False
+        if not target_agent_id or not Agent.IsValid(target_agent_id) or Agent.IsDead(target_agent_id):
+            return False
+        now = time.monotonic()
+        if self._asuran_scan_until.get(target_agent_id, 0.0) > now:
+            return False
+        if Routines.Checks.Agents.HasEffect(target_agent_id, asuran_scan_id):
+            return False
+
+        cast_result = yield from self.build.CastSkillID(
+            skill_id=asuran_scan_id,
+            target_agent_id=target_agent_id,
+            log=False,
+            aftercast_delay=aftercast_delay,
+        )
+        if cast_result:
+            self._asuran_scan_until = {
+                agent_id: until for agent_id, until in self._asuran_scan_until.items() if until > now
+            }
+            self._asuran_scan_until[target_agent_id] = now + assume_active_s
+        return cast_result
+
+    def Aura_of_Holy_Might(self, refresh_window_ms: int = 3000) -> BuildCoroutine:
+        """Kurzick or Luxon version, whichever is on the bar; kept up for combat."""
+        player_agent_id = Player.GetAgentID()
+        for skill_name in ("Aura_of_Holy_Might_kurzick", "Aura_of_Holy_Might_luxon"):
+            aura_id: int = Skill.GetID(skill_name)
+            if not self.build.IsSkillEquipped(aura_id):
+                continue
+            if not (self.build.IsInAggro() or self.build.IsCloseToAggro()):
+                return False
+            if Routines.Checks.Agents.HasEffect(player_agent_id, aura_id):
+                remaining_ms = int(GLOBAL_CACHE.Effects.GetEffectTimeRemaining(player_agent_id, aura_id) or 0)
+                if remaining_ms > refresh_window_ms:
+                    return False
+            return (yield from self.build.CastSkillID(
+                skill_id=aura_id,
+                log=False,
+                aftercast_delay=250,
+            ))
+        return False
 
     @coordinates_whiteboard_skill_target(Skill.GetID("Cry_of_Pain"))
     def Cry_of_Pain(self, require_mesmer_hex: bool = False) -> BuildCoroutine:

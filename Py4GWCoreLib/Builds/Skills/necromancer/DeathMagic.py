@@ -339,6 +339,32 @@ class DeathMagic:
         return False
     #endregion
 
+    #region N
+    def Necrotic_Traversal(self, *, min_enemies: int = 2, aftercast_delay: int = 250) -> BuildCoroutine:
+        """Teleport to the exploitable corpse with the most live foes around it (poisons them)."""
+        necrotic_traversal_id: int = Skill.GetID("Necrotic_Traversal")
+
+        if not self.build.IsSkillEquipped(necrotic_traversal_id):
+            return False
+        if not self.build.CanCastSkillID(necrotic_traversal_id):
+            return False
+
+        corpse_agent_id = Routines.Targeting.PickClusteredEnemiesAroundCorpse(
+            Range.Nearby.value,
+            filter_radius=Range.Spellcast.value,
+            min_enemy_targets=min_enemies,
+        )
+        if not corpse_agent_id:
+            return False
+
+        return (yield from self.build.CastSkillIDAndRestoreTarget(
+            skill_id=necrotic_traversal_id,
+            target_agent_id=corpse_agent_id,
+            log=False,
+            aftercast_delay=aftercast_delay,
+        ))
+    #endregion
+
     #region P
     def Putrid_Bile(self) -> BuildCoroutine:
         putrid_bile_id: int = Skill.GetID("Putrid_Bile")

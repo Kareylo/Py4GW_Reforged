@@ -59,6 +59,18 @@ class ScytheMastery:
             return False
         return True
 
+    def _cast_scythe_attack(self, skill_id: int, target_agent_id: int = 0, aftercast_delay: int = 250) -> BuildCoroutine:
+        target_agent_id = self._resolve_attack_target(target_agent_id)
+        if not self._can_use_scythe_attack(skill_id, target_agent_id):
+            return False
+
+        return (yield from self.build.CastSkillID(
+            skill_id=skill_id,
+            target_agent_id=target_agent_id,
+            log=False,
+            aftercast_delay=aftercast_delay,
+        ))
+
     #region E
     def Eremites_Attack(
         self,
@@ -68,6 +80,7 @@ class ScytheMastery:
         min_cluster_size: int = 0,
         min_self_energy_pct: float = 0.0,
         require_dervish_enchantment: bool = False,
+        aftercast_delay: int = 250,
     ) -> BuildCoroutine:
         eremites_attack_id: int = Skill.GetID("Eremites_Attack")
         target_agent_id = self._resolve_attack_target(target_agent_id)
@@ -86,8 +99,23 @@ class ScytheMastery:
             skill_id=eremites_attack_id,
             target_agent_id=target_agent_id,
             log=False,
-            aftercast_delay=250,
+            aftercast_delay=aftercast_delay,
         ))
+    #endregion
+
+    #region I
+    def Irresistible_Sweep(self, target_agent_id: int = 0, aftercast_delay: int = 250) -> BuildCoroutine:
+        return (yield from self._cast_scythe_attack(Skill.GetID("Irresistible_Sweep"), target_agent_id, aftercast_delay))
+    #endregion
+
+    #region P
+    def Pious_Assault(self, target_agent_id: int = 0, aftercast_delay: int = 250) -> BuildCoroutine:
+        return (yield from self._cast_scythe_attack(Skill.GetID("Pious_Assault"), target_agent_id, aftercast_delay))
+    #endregion
+
+    #region R
+    def Rending_Sweep(self, target_agent_id: int = 0, aftercast_delay: int = 250) -> BuildCoroutine:
+        return (yield from self._cast_scythe_attack(Skill.GetID("Rending_Sweep"), target_agent_id, aftercast_delay))
     #endregion
 
     #region T
@@ -98,6 +126,7 @@ class ScytheMastery:
         cluster_size: int = 0,
         min_self_energy_pct: float = 0.0,
         require_dervish_enchantment: bool = False,
+        aftercast_delay: int = 250,
     ) -> BuildCoroutine:
         del cluster_size
 
@@ -116,6 +145,11 @@ class ScytheMastery:
             skill_id=twin_moon_sweep_id,
             target_agent_id=target_agent_id,
             log=False,
-            aftercast_delay=250,
+            aftercast_delay=aftercast_delay,
         ))
+    #endregion
+
+    #region W
+    def Wearying_Strike(self, target_agent_id: int = 0, aftercast_delay: int = 250) -> BuildCoroutine:
+        return (yield from self._cast_scythe_attack(Skill.GetID("Wearying_Strike"), target_agent_id, aftercast_delay))
     #endregion
