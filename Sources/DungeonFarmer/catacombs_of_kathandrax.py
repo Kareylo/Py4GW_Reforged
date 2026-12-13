@@ -348,23 +348,41 @@ def _handle_quest() -> BehaviorTree:
 ROLLING_BOULDER_MODEL_ID = 6837
 
 
-def _ignore_rolling_boulders() -> BehaviorTree:
-    """Put the boulders on the HeroAI enemy blacklist, once per step.
+# The HeroAI enemy blacklist is saved and global, so the boulders are taken off it again after the end
+# chest when this run put them on it. A run stopped before the chest leaves them listed, as logged.
+_boulders_added_by_run = False
 
-    The blacklist is saved and global: the entry stays for every bot and for manual play.
-    """
+
+def _ignore_rolling_boulders() -> BehaviorTree:
+    """Put the boulders on the HeroAI enemy blacklist, once per step."""
 
     def _add() -> BehaviorTree.NodeState:
+        global _boulders_added_by_run
         blacklist = EnemyBlacklist()
         if not blacklist.contains(ROLLING_BOULDER_MODEL_ID):
             blacklist.add(ROLLING_BOULDER_MODEL_ID)
+            _boulders_added_by_run = True
             steps.log(
-                f'Rolling boulders (model {ROLLING_BOULDER_MODEL_ID}) added to the saved HeroAI enemy blacklist; '
-                'remove them there to target them again.'
+                f'Rolling boulders (model {ROLLING_BOULDER_MODEL_ID}) added to the saved HeroAI enemy blacklist '
+                'until the end chest; a run stopped before it leaves them there.'
             )
         return BehaviorTree.NodeState.SUCCESS
 
     return BehaviorTree(BehaviorTree.ActionNode(name='IgnoreRollingBoulders', action_fn=_add))
+
+
+def _forget_rolling_boulders() -> BehaviorTree:
+    """Take the boulders off the enemy blacklist when this run put them there."""
+
+    def _remove() -> BehaviorTree.NodeState:
+        global _boulders_added_by_run
+        if _boulders_added_by_run:
+            EnemyBlacklist().remove(ROLLING_BOULDER_MODEL_ID)
+            _boulders_added_by_run = False
+            steps.log(f'Rolling boulders (model {ROLLING_BOULDER_MODEL_ID}) removed from the enemy blacklist.')
+        return BehaviorTree.NodeState.SUCCESS
+
+    return BehaviorTree(BehaviorTree.ActionNode(name='ForgetRollingBoulders', action_fn=_remove))
 
 
 def _route(points: list[Point], name: str) -> BehaviorTree:
@@ -517,6 +535,7 @@ def _collect_rewards(dungeon: Dungeon) -> list[BehaviorTree]:
         BT.Wait(3000),
         BT.Subtree('Loot End Chest', _loot),
         steps.record_result(dungeon),
+        _forget_rolling_boulders(),
         # Otherwise Swithin Nye takes the hammer in Sacnoth Valley, on the way to the next run.
         BT.Subtree('Keep Hammer', _abandon_to_keep),
         steps.best_effort(

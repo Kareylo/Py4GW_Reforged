@@ -170,6 +170,9 @@ def _draw_controls(tree: BottingTree) -> None:
     step_names = tree.GetNamedPlannerStepNames()
     _start_index = PyImGui.combo('Start At', _start_index, step_names)
     if PyImGui.button('Start##DungeonFarmer'):
+        if _start_index > 0:
+            # The town step opens a run; starting past it must open one too, or it is never counted.
+            CONTEXT.stats.begin()
         tree.RestartFromNamedPlannerStep(step_names[_start_index], auto_start=True)
 
 
@@ -249,7 +252,16 @@ def tooltip() -> None:
 # endregion
 
 
+_no_dungeon_logged = False
+
+
 def main() -> None:
+    global _no_dungeon_logged
+    if not DUNGEONS:
+        if not _no_dungeon_logged:
+            steps.log('No dungeon module could be loaded; see the errors above.', warning=True)
+            _no_dungeon_logged = True
+        return
     if _tree is None and not _settings().is_ready():
         # Account settings bind after login; building earlier would load defaults.
         return

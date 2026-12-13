@@ -1627,10 +1627,11 @@ class BTMovement:
                     name="ReturnToWaypoint",
                     children=[
                         BTComposite.Sequence(
+                            # An action node: the check stays RUNNING while a fight is on.
                             BehaviorTree(
-                                BehaviorTree.ConditionNode(
+                                BehaviorTree.ActionNode(
                                     name="IsInsideClearedArea",
-                                    condition_fn=_is_inside_cleared_area,
+                                    action_fn=_is_inside_cleared_area,
                                 )
                             ),
                             _return_to_waypoint(direct=True),
