@@ -125,7 +125,7 @@ L1_FIRING_TRAP_CROSSING: list[Point] = [
     (4410.0, -5917.0),
     (3922.0, -5681.0),
 ]
-L1_TO_LOCK: list[Point] = [
+L1_TO_KEY_BOSS: list[Point] = [
     (3846.0, -5735.0),
     (3043.0, -3928.0),
     (884.0, -874.0),
@@ -133,7 +133,16 @@ L1_TO_LOCK: list[Point] = [
     (1144.0, 6985.0),
     (2559.0, 5923.0),
     (2713.0, 3236.0),
-    (3530.0, 2935.0),
+]
+# The key boss's loop has traps 7915, 8142 and 8143 on the floor: fighting there wiped the party
+# twice (run 5). The party runs through them to a spot the user chose live and fights there.
+L1_KEY_BOSS_SAFE_SPOT: Point = (3783.0, 2788.0)
+L1_KEY_BOSS_IN: list[Point] = [(3048.0, 3094.0), (3482.0, 2877.0), L1_KEY_BOSS_SAFE_SPOT]
+L1_KEY_BOSS_OUT: list[Point] = [(3482.0, 2877.0), (3048.0, 3094.0), (2707.0, 3311.0)]
+# Where the user flags the heroes for this fight (live, 2026-12-13); the flag stays for the whole battle.
+L1_KEY_BOSS_HERO_FLAG: Point = (2991.0, 3071.0)
+KEY_BOSS_FIGHT_TIMEOUT_MS = 120_000
+L1_TO_LOCK: list[Point] = [
     (2706.0, 3249.0),
     (1776.0, 7082.0),
     (1583.0, 548.0),
@@ -577,6 +586,23 @@ def _build_steps(dungeon: Dungeon) -> list[Step]:
         _blessing('Level 1 - Blessing', LEVEL_1, L1_ENTRY_SHRINE),
         _step('Level 1 - To Firing Trap', LEVEL_1, lambda: [_route(L1_TO_FIRING_TRAP, 'To Firing Trap')]),
         _step('Level 1 - Firing Trap', LEVEL_1, lambda: [steps.cross_trap(L1_FIRING_TRAP_CROSSING, 'Firing Trap')]),
+        _step('Level 1 - To Key Boss', LEVEL_1, lambda: [_route(L1_TO_KEY_BOSS, 'To Key Boss')]),
+        _step(
+            'Level 1 - Key Boss',
+            LEVEL_1,
+            lambda: [
+                steps.cross_trap(L1_KEY_BOSS_IN, 'Key Boss Traps'),
+                steps.flag_heroes_at(L1_KEY_BOSS_HERO_FLAG, held_in_battle=True),
+                steps.best_effort(
+                    'Fight At Safe Spot',
+                    BT.WaitUntilOutOfCombat(timeout_ms=KEY_BOSS_FIGHT_TIMEOUT_MS),
+                    'The fight at the key boss safe spot did not end in time; going on.',
+                ),
+                steps.unflag_heroes(),
+                steps.fight_along([L1_KEY_BOSS_SAFE_SPOT], 'Key Boss Safe Spot'),
+                steps.cross_trap(L1_KEY_BOSS_OUT, 'Key Boss Traps'),
+            ],
+        ),
         _step(L1_TO_LOCK_STEP, LEVEL_1, lambda: [_route(L1_TO_LOCK, 'To Level 1 Lock')]),
         _step(
             'Level 1 - Exit',
