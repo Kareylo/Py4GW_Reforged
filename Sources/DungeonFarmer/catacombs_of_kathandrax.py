@@ -9,14 +9,15 @@ the way to the next run (unless the keep option abandons the quest in the dungeo
 hammer for the Survivor title), and offers the quest again only after one visit to Level 1 (as Shandra
 does in Shards of Orr; inferred from the hammer exchange bot, which zones through Level 1 each time).
 
-Still to read live: the lock and end chest ids, so locks are found by position and the chest by
-its name or one of the unassigned dungeon chest ids; both are logged when found.
+Still to read live: the lock ids, so locks are found by position. The end chest is gadget 8921
+(read live); the chest search also accepts the other unassigned dungeon chest ids or a chest name.
 """
 
 from __future__ import annotations
 
 from collections.abc import Callable
 
+from Py4GWCoreLib import GLOBAL_CACHE
 from Py4GWCoreLib.Agent import Agent
 from Py4GWCoreLib.AgentArray import AgentArray
 from Py4GWCoreLib.EnemyBlacklist import EnemyBlacklist
@@ -30,8 +31,8 @@ from Py4GWCoreLib.routines_src.BehaviourTrees import BT as CoreBT
 from Sources.ApoSource.ApoBottingLib import wrappers as BT
 
 from . import steps
-from .model import CONTEXT
 from .builds import PLAYER_TEMPLATES
+from .model import CONTEXT
 from .model import Dungeon
 from .model import HeroBuild
 from .model import Point
@@ -342,22 +343,25 @@ def _handle_quest() -> BehaviorTree:
 # region Levels
 
 
-# Trap gadgets seen live on Level 1 (2026-12-13); the ids repeat, one per trap type.
-
-
 # Boulders rolling through the Level 3 trap field and Ilsundur's arena are targetable foes:
 # chasing them got the party flattened (live, 2026-12-13).
 ROLLING_BOULDER_MODEL_ID = 6837
 
 
 def _ignore_rolling_boulders() -> BehaviorTree:
-    """Put the boulders on the HeroAI enemy blacklist (a saved, global list), once per step."""
+    """Put the boulders on the HeroAI enemy blacklist, once per step.
+
+    The blacklist is saved and global: the entry stays for every bot and for manual play.
+    """
 
     def _add() -> BehaviorTree.NodeState:
         blacklist = EnemyBlacklist()
         if not blacklist.contains(ROLLING_BOULDER_MODEL_ID):
             blacklist.add(ROLLING_BOULDER_MODEL_ID)
-            steps.log(f'Rolling boulders (model {ROLLING_BOULDER_MODEL_ID}) added to the enemy blacklist.')
+            steps.log(
+                f'Rolling boulders (model {ROLLING_BOULDER_MODEL_ID}) added to the saved HeroAI enemy blacklist; '
+                'remove them there to target them again.'
+            )
         return BehaviorTree.NodeState.SUCCESS
 
     return BehaviorTree(BehaviorTree.ActionNode(name='IgnoreRollingBoulders', action_fn=_add))
@@ -489,9 +493,13 @@ def _collect_rewards(dungeon: Dungeon) -> list[BehaviorTree]:
             "The quest was not abandoned: no hammer in the bags, or the abandon did not go through.",
         )
 
-    def _begin_next_run() -> BehaviorTree.NodeState:
+    def _next_run(_node: BehaviorTree.Node) -> BehaviorTree:
+        # The loop skips the town step, so its free-slot check runs here; town checks it again.
+        free_slots = int(GLOBAL_CACHE.Inventory.GetFreeSlotCount() or 0)
+        if free_slots < CONTEXT.options.min_free_slots:
+            return steps.restart_run(f'Only {free_slots} free inventory slots; starting the next run from town.')
         CONTEXT.stats.begin()
-        return _State.SUCCESS
+        return steps.restart_from(ENTER_CATACOMBS_STEP, 'Back in Sacnoth Valley after the end timer.')
 
     # Waiting for the end timer skips the walk from Doomlore Shrine; without it, the run loops through town.
     next_run_from_sacnoth = BT.Sequence(
@@ -501,8 +509,7 @@ def _collect_rewards(dungeon: Dungeon) -> list[BehaviorTree]:
             BT.Wait(3000),
             BehaviorTree(BehaviorTree.ActionNode(name='LogLanding', action_fn=_log_landing)),
             steps.fight_along([SWITHIN_NYE], 'To Swithin Nye'),
-            BehaviorTree(BehaviorTree.ActionNode(name='BeginNextRun', action_fn=_begin_next_run)),
-            steps.restart_from(ENTER_CATACOMBS_STEP, 'Back in Sacnoth Valley after the end timer.'),
+            BT.Subtree(name='Next Run', subtree_fn=_next_run),
         ],
     )
 
@@ -646,7 +653,7 @@ DUNGEON = Dungeon(
     heroes=HEROES,
     player_templates=PLAYER_TEMPLATES,
     build_steps=_build_steps,
-    end_chest_gadget_id=0,
+    end_chest_gadget_id=CHEST_ID_CANDIDATES[0],
     quest_item_model_id=HAMMER,
     # Swithin Nye takes the hammer in Sacnoth Valley, on the way to the next run.
     keep_finished_quest=True,

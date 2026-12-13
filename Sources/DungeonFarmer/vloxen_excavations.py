@@ -40,6 +40,7 @@ MOLENIN: Point = (-24734.23, 11842.46)
 BOSS_KEY = ModelID.Boss_Key.value
 DUNGEON_KEY = ModelID.Dungeon_Key.value
 MASTER_GEAR = ModelID.Master_Gear.value
+# These gadget ids are shared with Bogroot Growths (boss lock) and Darkrime Delves (powder keg).
 BOSS_LOCK_GADGET = GadgetModelID.LOCK_DUNGEON_BOSS_BOGROOT_GROWTHS.value
 DUNGEON_LOCK_GADGET = GadgetModelID.LOCK_DUNGEON.value
 GEARBOX_GADGET = GadgetModelID.GEARBOX_VLOXEN_EXCAVATIONS.value

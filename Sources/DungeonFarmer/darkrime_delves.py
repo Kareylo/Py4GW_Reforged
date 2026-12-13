@@ -40,6 +40,7 @@ BOSS_KEY = ModelID.Boss_Key.value
 KEG_GADGET = GadgetModelID.DWARVEN_POWDER_KEG_DARKRIME_DELVES.value
 LEVER_GADGET = GadgetModelID.LEVER_DUNGEON_DARKRIME_DELVES.value
 GATE_LOCK_GADGET = GadgetModelID.LOCK_DUNGEON_KEY_ROOM.value
+# The same boss lock gadget serves Cathedral of Flames and Darkrime Delves.
 BOSS_LOCK_GADGET = GadgetModelID.LOCK_DUNGEON_BOSS_CATHEDRAL_OF_FLAMES.value
 HAVOC_CHEST_GADGET = GadgetModelID.CHEST_DUNGEON_DARKRIME_DELVES.value
 

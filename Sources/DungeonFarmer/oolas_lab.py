@@ -40,7 +40,7 @@ LEVEL_2 = 579
 LEVEL_3 = 580
 
 QUEST_LITTLE_WORKSHOP_OF_HORRORS = 827
-# Inferred from the 0x8<quest>01 / 0x8<quest>07 pattern of the other dungeon quests; not read live yet.
+# Inferred from the 0x8<quest>01 / 0x8<quest>07 pattern of the other dungeon quests; both worked live (2026-12-12).
 QUEST_ACCEPT_DIALOG = 0x833B01
 QUEST_REWARD_DIALOG = 0x833B07
 OOLA: Point = (16024.0, 18468.0)
