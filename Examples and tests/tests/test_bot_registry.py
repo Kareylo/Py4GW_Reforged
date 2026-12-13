@@ -85,7 +85,7 @@ class BotRegistryTests(unittest.TestCase):
 
     def test_gadgets_are_reserved_only_while_the_bot_runs(self):
         bot, other = TreeBot(), TreeBot()
-        bot.reserved_gadget_ids = (8932,)
+        setattr(bot, "reserved_gadget_ids", (8932,))
         self.reg.register(bot)
         self.reg.register(other)
 
