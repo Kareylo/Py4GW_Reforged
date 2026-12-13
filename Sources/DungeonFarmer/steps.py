@@ -61,6 +61,11 @@ BEACON_TALK_RANGE = 200.0
 BATTLE_OVER_AFTER_MS = 1500
 KEY_SEARCH_RADIUS = 4000.0
 LOCK_SEARCH_RADIUS = 1500.0
+# Close enough to tell one gadget from its neighbours.
+GADGET_BY_POSITION_RADIUS = 300.0
+# `cross_trap` gives each run the time of a straight run at this speed (a little under running speed), plus the slack.
+DASH_SPEED = 250.0
+DASH_SLACK_MS = 2000
 CHEST_SEARCH_RADIUS = 4000.0
 CHEST_LOOT_RADIUS = 1000.0
 CHEST_SIDE_STEP = 200.0
@@ -559,6 +564,54 @@ def fight_along(
     )
 
 
+def _dash_to(landing: Point) -> BehaviorTree:
+    """Run straight to `landing`, failing after the time a straight run should take.
+
+    Fighting is off during the run: a run left going towards a spot it never reached
+    kept the party from fighting back until it died (live, Kathandrax Level 1).
+    """
+    deadline_ms: int | None = None
+
+    def _run() -> BehaviorTree.NodeState:
+        nonlocal deadline_ms
+        now = int(Utils.GetBaseTimestamp())
+        if near(landing, 150.0):
+            deadline_ms = None
+            return _State.SUCCESS
+        if deadline_ms is None:
+            deadline_ms = now + int(Utils.Distance(Player.GetXY(), landing) / DASH_SPEED * 1000) + DASH_SLACK_MS
+        elif now >= deadline_ms:
+            deadline_ms = None
+            return _State.FAILURE
+        Player.Move(landing[0], landing[1])
+        return _State.RUNNING
+
+    return BehaviorTree(BehaviorTree.WaitUntilNode(name='DashTo', condition_fn=_run, throttle_interval_ms=300))
+
+
+def cross_trap(path: Sequence[Point], label: str = 'Trap') -> BehaviorTree:
+    """Run through a trap along `path`, recorded live, without stopping to fight, then fight again.
+
+    The points must be walked ones (recorded positions), close enough to see each other:
+    points worked out on a line between route points ended in walls and on cliffs.
+    """
+    return BT.Sequence(
+        name=f'Cross {label}',
+        children=[
+            hold_fire(),
+            flag_heroes_at(path[-1]),
+            best_effort(
+                f'Run Through {label}',
+                BT.Sequence(name=f'Run Through {label}', children=[_dash_to(point) for point in path]),
+                f'The run through {label} stopped short; fighting from here.',
+            ),
+            unflag_heroes(),
+            BottingTree.EnableCombatTree(),
+            resume_looting(),
+        ],
+    )
+
+
 def fight_straight(points: Sequence[Point], name: str) -> BehaviorTree:
     """Walk straight from point to point, clearing enemies around each one.
 
@@ -1052,6 +1105,52 @@ def open_gearbox(
         children=[
             *[_attempt() for _ in range(GEARBOX_ATTEMPTS)],
             restart_run(f'The gearbox door before {beyond} stays closed.'),
+        ],
+    )
+
+
+def gadget_at(position: Point) -> int:
+    """Agent id of the gadget standing at `position`, for gadgets whose id is not known yet."""
+    gadgets = AgentArray.Filter.ByDistance(AgentArray.GetGadgetArray(), position, GADGET_BY_POSITION_RADIUS)
+    return Utils.GetFirstFromArray(AgentArray.Sort.ByDistance(gadgets, position))
+
+
+def log_gadget_id(position: Point, label: str) -> BehaviorTree:
+    """Write the gadget id found at `position` to the console, so it can go into `GadgetModelID`."""
+
+    def _log() -> BehaviorTree.NodeState:
+        gadget = gadget_at(position)
+        if gadget:
+            log(f'{label}: gadget id {Agent.GetGadgetID(gadget)} at {Agent.GetXY(gadget)}.')
+        else:
+            log(f'{label}: no gadget within {GADGET_BY_POSITION_RADIUS:.0f} of {position}.', warning=True)
+        return _State.SUCCESS
+
+    return BehaviorTree(BehaviorTree.ActionNode(name=f'Log {label} Id', action_fn=_log))
+
+
+def use_gadget_at(position: Point, clicks: int = 2, interval_ms: int = 1000) -> BehaviorTree:
+    """Walk to the gadget at `position` and click it; the waits keep the next move from cancelling a click."""
+    return BT.MoveAndInteractWithGadget(
+        pos=position,
+        search_distance=GADGET_BY_POSITION_RADIUS,
+        interaction_count=clicks,
+        interaction_interval_ms=interval_ms,
+        timeout_ms=20_000,
+        pause_on_combat=False,
+    )
+
+
+def open_lock_at(position: Point, label: str) -> BehaviorTree:
+    """`open_lock` by position, logging the gadget id, for locks whose id is not known yet."""
+    return BT.Sequence(
+        name=f'Open {label}',
+        children=[
+            BT.Move(position, pause_on_combat=False, avoid_obstacles=False),
+            log_gadget_id(position, label),
+            best_effort(
+                'Use Lock', use_gadget_at(position, clicks=3), f'{label} could not be used; trying the way anyway.'
+            ),
         ],
     )
 

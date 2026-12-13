@@ -54,6 +54,7 @@ def _load_options() -> None:
     options.use_consets = cfg.get_bool(SECTION, 'UseConsets', options.use_consets)
     options.use_summoning_stones = cfg.get_bool(SECTION, 'UseSummoningStones', options.use_summoning_stones)
     options.min_free_slots = max(0, cfg.get_int(SECTION, 'MinFreeSlots', options.min_free_slots))
+    options.keep_quest_item = cfg.get_bool(SECTION, 'KeepQuestItem', options.keep_quest_item)
 
 
 def _save_options() -> None:
@@ -65,6 +66,7 @@ def _save_options() -> None:
     cfg.set_bool(SECTION, 'UseConsets', options.use_consets)
     cfg.set_bool(SECTION, 'UseSummoningStones', options.use_summoning_stones)
     cfg.set_int(SECTION, 'MinFreeSlots', options.min_free_slots)
+    cfg.set_bool(SECTION, 'KeepQuestItem', options.keep_quest_item)
 
 
 # endregion
@@ -179,18 +181,23 @@ def _draw_options() -> None:
         options.use_consets,
         options.use_summoning_stones,
         options.min_free_slots,
+        options.keep_quest_item,
     )
     options.hard_mode = PyImGui.checkbox('Hard Mode', options.hard_mode)
     options.manage_team = PyImGui.checkbox('Load recommended heroes and builds', options.manage_team)
     options.use_consets = PyImGui.checkbox('Use consets (inside the dungeon only)', options.use_consets)
     options.use_summoning_stones = PyImGui.checkbox('Use summoning stones', options.use_summoning_stones)
     options.min_free_slots = max(0, PyImGui.input_int('Stop below free slots', options.min_free_slots))
+    keep_label = _selected_dungeon().keep_quest_item_label
+    if keep_label:
+        options.keep_quest_item = PyImGui.checkbox(keep_label, options.keep_quest_item)
     after = (
         options.hard_mode,
         options.manage_team,
         options.use_consets,
         options.use_summoning_stones,
         options.min_free_slots,
+        options.keep_quest_item,
     )
     if after != before:
         _save_options()

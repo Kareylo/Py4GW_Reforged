@@ -51,6 +51,8 @@ class Dungeon:
     quest_item_model_id: int = 0
     # For a quest handed in on the way, outside the town: the town step must not abandon it once done.
     keep_finished_quest: bool = False
+    # Label of the option to keep the quest item instead of handing it in; empty when the dungeon has none.
+    keep_quest_item_label: str = ''
 
     @property
     def town_map_id(self) -> int:
@@ -66,6 +68,8 @@ class Options:
     use_consets: bool = False
     use_summoning_stones: bool = False
     min_free_slots: int = 8
+    # Read only by dungeons with a keep_quest_item_label.
+    keep_quest_item: bool = False
 
 
 @dataclass

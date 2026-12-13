@@ -5,6 +5,7 @@ from __future__ import annotations
 from . import arachnis_haunt
 from . import bloodstone_caves
 from . import bogroot_growths
+from . import catacombs_of_kathandrax
 from . import cathedral_of_flames
 from . import darkrime_delves
 from . import frostmaws_burrows
@@ -27,6 +28,7 @@ DUNGEONS: tuple[Dungeon, ...] = (
     arachnis_haunt.DUNGEON,
     oolas_lab.DUNGEON,
     shards_of_orr.DUNGEON,
+    catacombs_of_kathandrax.DUNGEON,
 )
 
 

@@ -77,7 +77,6 @@ FENDI_CHEST_GADGET = GadgetModelID.CHEST_DUNGEON_SHARDS_OF_ORR.value
 TORCH_FLAME_EFFECT = 2545
 ITEM_EXPECTED_MS = 3_000
 TORCH_EXPECTED_MS = 5_000
-GADGET_BY_POSITION_RADIUS = 300.0
 BRAZIER_ATTEMPTS = 6
 FLAME_WAIT_MS = 3_000
 FENDI_TIMEOUT_MS = 600_000
@@ -153,53 +152,12 @@ HEROES = (
 _State = BehaviorTree.NodeState
 
 
-# region Gadgets by position
-
-
-def _gadget_at(position: Point) -> int:
-    """Agent id of the gadget standing at `position`, for gadgets whose id is not known yet."""
-    gadgets = AgentArray.Filter.ByDistance(AgentArray.GetGadgetArray(), position, GADGET_BY_POSITION_RADIUS)
-    return Utils.GetFirstFromArray(AgentArray.Sort.ByDistance(gadgets, position))
-
-
-def _log_gadget_id(position: Point, label: str) -> BehaviorTree:
-    """Write the gadget id found at `position` to the console, so it can go into `GadgetModelID`."""
-
-    def _log() -> BehaviorTree.NodeState:
-        gadget = _gadget_at(position)
-        if gadget:
-            steps.log(f'{label}: gadget id {Agent.GetGadgetID(gadget)} at {Agent.GetXY(gadget)}.')
-        else:
-            steps.log(f'{label}: no gadget within {GADGET_BY_POSITION_RADIUS:.0f} of {position}.', warning=True)
-        return _State.SUCCESS
-
-    return BehaviorTree(BehaviorTree.ActionNode(name=f'Log {label} Id', action_fn=_log))
-
-
-def _use_gadget_at(position: Point, clicks: int = 2, interval_ms: int = 1000) -> BehaviorTree:
-    """Walk to the gadget at `position` and click it; the waits keep the next move from cancelling a click."""
-    return BT.MoveAndInteractWithGadget(
-        pos=position,
-        search_distance=GADGET_BY_POSITION_RADIUS,
-        interaction_count=clicks,
-        interaction_interval_ms=interval_ms,
-        timeout_ms=20_000,
-        pause_on_combat=False,
-    )
+# region Doors
 
 
 def _open_door(position: Point, label: str) -> BehaviorTree:
     """`steps.open_lock` by position until the door ids are known."""
-    return BT.Sequence(
-        name=f'Open {label}',
-        children=[
-            BT.Move(position, pause_on_combat=False, avoid_obstacles=False),
-            _log_gadget_id(position, label),
-            steps.best_effort(
-                'Use Door', _use_gadget_at(position, clicks=3), 'The door could not be used; trying the way anyway.'
-            ),
-        ],
-    )
+    return steps.open_lock_at(position, label)
 
 
 # endregion
@@ -226,7 +184,7 @@ def _take_torch_from_chest(chest: Point) -> BehaviorTree:
                     BehaviorTree(BehaviorTree.ConditionNode(name='HoldingTorch', condition_fn=_holding_torch)),
                     steps.best_effort(
                         'Torch Chest',
-                        _use_gadget_at(chest, clicks=2, interval_ms=1500),
+                        steps.use_gadget_at(chest, clicks=2, interval_ms=1500),
                         'The torch chest could not be opened; looking for a torch on the ground.',
                     ),
                 ],
@@ -271,7 +229,7 @@ def _light(brazier: Point) -> BehaviorTree:
     return BT.Sequence(
         name='Light Brazier',
         children=[
-            _use_gadget_at(brazier, clicks=3),
+            steps.use_gadget_at(brazier, clicks=3),
             BehaviorTree(
                 BehaviorTree.WaitUntilNode(
                     name='WaitFlame',
