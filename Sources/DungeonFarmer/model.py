@@ -49,6 +49,8 @@ class Dungeon:
     claim_reward_in_town: Callable[[], BehaviorTree] | None = None
     # Item of the end chest the quest giver asks for, if any.
     quest_item_model_id: int = 0
+    # For a quest handed in on the way, outside the town: the town step must not abandon it once done.
+    keep_finished_quest: bool = False
 
     @property
     def town_map_id(self) -> int:

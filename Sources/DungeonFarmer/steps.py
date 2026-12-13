@@ -108,6 +108,8 @@ JET_SAFE_OFFSET_MS = 1_500
 JET_WINDOW_MS = 500
 
 _State = BehaviorTree.NodeState
+# One model id, or every model of the same item.
+ModelIds = int | Sequence[int]
 
 
 # region Run control
@@ -484,6 +486,8 @@ def _close_finished_quest(dungeon: Dungeon) -> BehaviorTree:
                 ],
             )
         )
+    if dungeon.keep_finished_quest:
+        return BT.Succeeder('KeepFinishedQuest')
     return BT.Selector(
         name='Close Finished Quest',
         children=[
@@ -787,17 +791,23 @@ def cross_one_by_one(start: Point, landing: Point) -> BehaviorTree:
     return BT.Subtree('Cross One By One (current heroes)', _cross)
 
 
-def collect_key(model_id: int, wait_ms: int, label: str = 'Key') -> BehaviorTree:
+def _as_model_ids(model_id: ModelIds) -> tuple[int, ...]:
+    return (model_id,) if isinstance(model_id, int) else tuple(model_id)
+
+
+def collect_key(model_id: ModelIds, wait_ms: int, label: str = 'Key') -> BehaviorTree:
     """Pick up a dungeon key lying around, giving a fresh drop `wait_ms` to appear.
 
     Never fails: the key may already have been looted, and keys do not show in
     the bags. A key that was really missed shows at the lock.
+    `model_id` can list several models of the same item, such as a lit and an unlit torch.
     """
+    model_ids = _as_model_ids(model_id)
 
     def _on_ground() -> bool:
         items = AgentArray.Filter.ByDistance(AgentArray.GetItemArray(), Player.GetXY(), KEY_SEARCH_RADIUS)
         return any(
-            int(GLOBAL_CACHE.Item.GetModelID(int(Agent.GetItemAgentItemID(agent_id) or 0)) or 0) == model_id
+            int(GLOBAL_CACHE.Item.GetModelID(int(Agent.GetItemAgentItemID(agent_id) or 0)) or 0) in model_ids
             for agent_id in items
         )
 
@@ -815,7 +825,7 @@ def collect_key(model_id: int, wait_ms: int, label: str = 'Key') -> BehaviorTree
                             name='WaitForKey', condition_fn=_found, throttle_interval_ms=100, timeout_ms=wait_ms
                         )
                     ),
-                    BT.PickupGroundItemByModelID(model_id, max_distance=KEY_SEARCH_RADIUS),
+                    BT.PickupGroundItemByModelID(model_ids, max_distance=KEY_SEARCH_RADIUS),
                     BehaviorTree(
                         BehaviorTree.ActionNode(
                             name='LogKey', action_fn=lambda: (log(f'{label} picked up.'), _State.SUCCESS)[1]
@@ -834,7 +844,7 @@ def _hands_full() -> BehaviorTree:
     )
 
 
-def never_loot(model_id: int) -> BehaviorTree:
+def never_loot(model_id: ModelIds) -> BehaviorTree:
     """Make looting ignore an item carried in hand; `collect_bundle` still picks it up.
 
     With two of them around, taking one drops the other, and looting swaps them forever.
@@ -842,13 +852,14 @@ def never_loot(model_id: int) -> BehaviorTree:
     """
 
     def _ignore() -> BehaviorTree.NodeState:
-        LootFilters().blacklist_model(model_id)
+        for single_model_id in _as_model_ids(model_id):
+            LootFilters().blacklist_model(single_model_id)
         return _State.SUCCESS
 
     return BehaviorTree(BehaviorTree.ActionNode(name='NeverLoot', action_fn=_ignore))
 
 
-def collect_bundle(model_id: int, wait_ms: int, label: str) -> BehaviorTree:
+def collect_bundle(model_id: ModelIds, wait_ms: int, label: str) -> BehaviorTree:
     """Pick up an item carried in hand, such as a gear, unless the player already holds one."""
     return BT.Selector(
         name=f'Collect {label}',
@@ -859,7 +870,7 @@ def collect_bundle(model_id: int, wait_ms: int, label: str) -> BehaviorTree:
     )
 
 
-def _drop_in_battle(child: BehaviorTree, model_id: int, label: str) -> BehaviorTree:
+def _drop_in_battle(child: BehaviorTree, model_id: ModelIds, label: str) -> BehaviorTree:
     """Run `child`, dropping the item in hand when a battle starts and taking it back once it is over.
 
     An item in hand replaces the weapon. `child` is told to stand still, rather than not run
@@ -909,7 +920,7 @@ def _drop_in_battle(child: BehaviorTree, model_id: int, label: str) -> BehaviorT
     return BehaviorTree(BehaviorTree.ActionNode(name='DropInBattle', action_fn=_run))
 
 
-def carry_along(points: Sequence[Point], name: str, model_id: int, label: str) -> BehaviorTree:
+def carry_along(points: Sequence[Point], name: str, model_id: ModelIds, label: str) -> BehaviorTree:
     """`fight_along` with an item in hand, put down during battles and taken along again afterwards."""
     return BT.Sequence(
         name=name,

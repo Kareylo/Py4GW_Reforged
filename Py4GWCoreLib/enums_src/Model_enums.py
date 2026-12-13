@@ -39,6 +39,7 @@ class GadgetModelID(IntEnum):
     CHEST_DUNGEON_VLOXEN_EXCAVATIONS = 8930 #ID for Vloxen Excavations
     CHEST_DUNGEON_ARACHNIS_HAUNT = 8936 #ID for Arachni's Haunt
     CHEST_DUNGEON_OOLAS_LAB = 8935 #ID for Oola's Lab
+    CHEST_DUNGEON_SHARDS_OF_ORR = 8934 #ID for Shards of Orr
 
     BURIED_TREASURE_THE_MIRROR_OF_LYSS = 7465
     BURIED_TREASURE_NIGHTFALLEN_JAHAI_AND_DOMAIN_OF_PAIN_AND_KODLONU_HAMLET = 7466
@@ -1680,6 +1681,8 @@ class ModelID(IntEnum):
     Shadowy_Remnants = 441
     Shamrock_Ale = 22190
     Shard_Wolf_Mini = 34389
+    Shards_Of_Orr_Torch = 22342
+    Shards_Of_Orr_Torch_Other_State = 22341 # lit or unlit, not confirmed which
     Shield_Handle = 15554
     Shimmering_Essence = 24633
     Shimmering_Scale = 2566

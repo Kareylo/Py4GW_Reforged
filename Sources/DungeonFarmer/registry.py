@@ -11,6 +11,7 @@ from . import frostmaws_burrows
 from . import heart_of_the_shiverpeaks
 from . import oolas_lab
 from . import sepulchre_of_dragrimmar
+from . import shards_of_orr
 from . import vloxen_excavations
 from .model import Dungeon
 
@@ -25,6 +26,7 @@ DUNGEONS: tuple[Dungeon, ...] = (
     vloxen_excavations.DUNGEON,
     arachnis_haunt.DUNGEON,
     oolas_lab.DUNGEON,
+    shards_of_orr.DUNGEON,
 )
 
 
