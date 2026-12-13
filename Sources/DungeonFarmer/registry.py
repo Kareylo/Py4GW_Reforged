@@ -1,35 +1,34 @@
-"""Dungeons offered by the Dungeon Farmer dropdown. Add a module, then list its DUNGEON here."""
+"""Dungeons offered by the Dungeon Farmer dropdown.
+
+Every module of this package that defines a module-level ``DUNGEON`` is offered, sorted by name.
+Adding a dungeon is adding its module: no shared list to edit, so dungeons never conflict.
+"""
 
 from __future__ import annotations
 
-from . import arachnis_haunt
-from . import bloodstone_caves
-from . import bogroot_growths
-from . import catacombs_of_kathandrax
-from . import cathedral_of_flames
-from . import darkrime_delves
-from . import frostmaws_burrows
-from . import heart_of_the_shiverpeaks
-from . import oolas_lab
-from . import sepulchre_of_dragrimmar
-from . import shards_of_orr
-from . import vloxen_excavations
+import importlib
+import pkgutil
+from pathlib import Path
+
 from .model import Dungeon
 
-DUNGEONS: tuple[Dungeon, ...] = (
-    sepulchre_of_dragrimmar.DUNGEON,
-    cathedral_of_flames.DUNGEON,
-    bogroot_growths.DUNGEON,
-    bloodstone_caves.DUNGEON,
-    frostmaws_burrows.DUNGEON,
-    darkrime_delves.DUNGEON,
-    heart_of_the_shiverpeaks.DUNGEON,
-    vloxen_excavations.DUNGEON,
-    arachnis_haunt.DUNGEON,
-    oolas_lab.DUNGEON,
-    shards_of_orr.DUNGEON,
-    catacombs_of_kathandrax.DUNGEON,
-)
+# Shared modules: they hold no dungeon and importing them twice is pointless.
+_NOT_DUNGEONS = frozenset({'builds', 'model', 'registry', 'steps'})
+
+
+def _discover() -> tuple[Dungeon, ...]:
+    dungeons: list[Dungeon] = []
+    for module_info in pkgutil.iter_modules([str(Path(__file__).resolve().parent)]):
+        if module_info.ispkg or module_info.name in _NOT_DUNGEONS:
+            continue
+        module = importlib.import_module(f'{__package__}.{module_info.name}')
+        dungeon = getattr(module, 'DUNGEON', None)
+        if isinstance(dungeon, Dungeon):
+            dungeons.append(dungeon)
+    return tuple(sorted(dungeons, key=lambda dungeon: dungeon.name))
+
+
+DUNGEONS: tuple[Dungeon, ...] = _discover()
 
 
 def index_of(key: str) -> int:
