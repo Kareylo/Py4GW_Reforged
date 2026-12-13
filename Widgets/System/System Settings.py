@@ -88,6 +88,13 @@ def draw() -> None:
                 PySystem.Console.Log(MODULE_NAME, "Title On Map Load boot failed: %s" % title_error,
                                      PySystem.Console.MessageType.Error)
             try:
+                from Py4GWCoreLib.py4gwcorelib_src.system_settings.consumables_on_map_load import get_controller as _consumables_get
+
+                _consumables_get().register()
+            except Exception as consumables_error:
+                PySystem.Console.Log(MODULE_NAME, "Consumables On Map Load boot failed: %s" % consumables_error,
+                                     PySystem.Console.MessageType.Error)
+            try:
                 from Py4GWCoreLib.py4gwcorelib_src.system_settings.travel_on_character_load import get_controller as _travel_get
 
                 _travel_get().register()

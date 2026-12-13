@@ -78,6 +78,24 @@ def _register_title() -> None:
     ))
 
 
+def _register_consumables() -> None:
+    from .consumables_on_map_load import persistence
+    from .consumables_on_map_load.controller import get_controller
+
+    controller = get_controller()
+    register_spec(AccountCopySpec(
+        setting_id="map.consumables_on_load",
+        label="Consumables On Map Load",
+        build_operations=lambda: (SettingsSectionOperation(
+            persistence.DOCUMENT,
+            persistence.SECTION,
+            persistence.section_values(controller.config),
+        ),),
+        apply_runtime=controller.reload_account_settings,
+        settings_documents=(persistence.DOCUMENT,),
+    ))
+
+
 def _register_camera() -> None:
     from .camera_smoothing.controller import get_controller
 
@@ -387,6 +405,7 @@ def register_default_specs() -> None:
     _register_native_listeners()
     _register_travel()
     _register_title()
+    _register_consumables()
     _register_camera()
     _register_window_renamer()
     _register_map_utilities()
