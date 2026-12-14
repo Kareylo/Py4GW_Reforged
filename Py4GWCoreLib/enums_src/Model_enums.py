@@ -12,12 +12,9 @@ class AgentModelID(IntEnum):
     SENSALI_CUTTER = 3948 + 51
     SPINED_ALOE = 1734
     OUTRUNNER_REMLOK = 6233
-    GIRIFF = 6796
     CRYSTAL_ETTIN = 6871
-    LATHAM = 6429
     BUDGER_BLACKPOWDER = 6230 # in Heart of the Shiverpeaks
     COMMANDER_HIXX = 6756
-    MALFUNCTIONING_ENDURING_GOLEM = 6885 # in Oola's Lab
     
 class GadgetModelID(IntEnum):
     CHEST_HIDDEN_STASH = 9 #ID for Hidden Stash (Pre-Searing)
@@ -33,13 +30,10 @@ class GadgetModelID(IntEnum):
     CHEST_DUNGEON_SEPULCHRE_OF_DRAGRIMMAR = 8927 #ID for Sepulchre of Dragrimmar
     CHEST_DUNGEON_CATHEDRAL_OF_FLAMES = 8923 #ID for Cathedral of Flames
     CHEST_DUNGEON_BLOODSTONE_CAVES = 8933 #ID for Bloodstone Caves
-    CHEST_DUNGEON_FROSTMAWS_BURROWS = 8926 #ID for Frostmaw's Burrows
     CHEST_DUNGEON_DARKRIME_DELVES = 8925 #ID for Darkrime Delves
     CHEST_DUNGEON_HEART_OF_THE_SHIVERPEAKS = 8931 #ID for Heart of the Shiverpeaks
     CHEST_DUNGEON_VLOXEN_EXCAVATIONS = 8930 #ID for Vloxen Excavations
     CHEST_DUNGEON_ARACHNIS_HAUNT = 8936 #ID for Arachni's Haunt
-    CHEST_DUNGEON_OOLAS_LAB = 8935 #ID for Oola's Lab
-    CHEST_DUNGEON_SHARDS_OF_ORR = 8934 #ID for Shards of Orr
 
     BURIED_TREASURE_THE_MIRROR_OF_LYSS = 7465
     BURIED_TREASURE_NIGHTFALLEN_JAHAI_AND_DOMAIN_OF_PAIN_AND_KODLONU_HAMLET = 7466
@@ -1273,7 +1267,6 @@ class ModelID(IntEnum):
     Flask_Of_Firewater = 2513
     Fleshreaver_Morsel = 27062
     Flowstone_Elemental_Mini = 32525
-    Flux_Matrix = 22782
     Focus_Core = 15551
     Forbidden_Key = 6534
     Forest_Minotaur_Horn = 440
@@ -1681,8 +1674,6 @@ class ModelID(IntEnum):
     Shadowy_Remnants = 441
     Shamrock_Ale = 22190
     Shard_Wolf_Mini = 34389
-    Shards_Of_Orr_Torch = 22342
-    Shards_Of_Orr_Torch_Other_State = 22341 # lit or unlit, not confirmed which
     Shield_Handle = 15554
     Shimmering_Essence = 24633
     Shimmering_Scale = 2566

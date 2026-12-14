@@ -76,8 +76,6 @@ PULL_RADIUS = 900.0
 PULL_TIMEOUT_MS = 15_000
 FROZEN_SOIL_RADIUS = Range.Spirit.value
 CALL_SPIRIT_INTERVAL_MS = 2_000
-HERO_CROSSING_TIMEOUT_MS = 15_000
-HERO_CROSSED_RADIUS = 200.0
 PASSAGE_RADIUS = 300.0
 PASSAGE_TIMEOUT_MS = 10_000
 MOVE_JITTER = 50.0
@@ -789,59 +787,6 @@ def cross_jets(landing: Point) -> BehaviorTree:
             fight_along([landing], 'Clear After Jets'),
         ],
     )
-
-
-def cross_one_by_one(start: Point, landing: Point) -> BehaviorTree:
-    """Cross the path of a rolling snowball: the player first, then one hero at a time.
-
-    A snowball can kill everyone it hits, so the party must never stand in its way together.
-    The player does not fight or loot meanwhile, as either can lead back into its path. Looting
-    stays off afterwards: call `resume_looting` once the party is out of reach of the path.
-    """
-
-    def _has_crossed(position: int) -> BehaviorTree.NodeState:
-        hero = int(Party.Heroes.GetHeroAgentIDByPartyPosition(position) or 0)
-        crossed = not hero or Agent.IsDead(hero) or Utils.Distance(Agent.GetXY(hero), landing) <= HERO_CROSSED_RADIUS
-        return _State.SUCCESS if crossed else _State.RUNNING
-
-    def _bring_hero(position: int) -> BehaviorTree:
-        return best_effort(
-            'Bring Hero',
-            BT.Sequence(
-                name=f'Hero {position} Crosses',
-                children=[
-                    BT.FlagHero(position, landing[0], landing[1]),
-                    BehaviorTree(
-                        BehaviorTree.WaitUntilNode(
-                            name='WaitForHero',
-                            condition_fn=lambda: _has_crossed(position),
-                            throttle_interval_ms=100,
-                            timeout_ms=HERO_CROSSING_TIMEOUT_MS,
-                        )
-                    ),
-                ],
-            ),
-            f'Hero {position} did not cross in time; calling the next one.',
-        )
-
-    def _cross(_node: BehaviorTree.Node) -> BehaviorTree:
-        positions = range(1, int(Party.GetHeroCount() or 0) + 1)
-        return BT.Sequence(
-            name='Cross One By One',
-            children=[
-                hold_fire(),
-                unflag_heroes(),
-                # Flags of their own, so that each hero can be called separately.
-                *[BT.FlagHero(position, start[0], start[1]) for position in positions],
-                BT.Wait(2000),
-                BT.Move(landing, pause_on_combat=False, tolerance=100.0, avoid_obstacles=False),
-                *[_bring_hero(position) for position in positions],
-                unflag_heroes(),
-                BottingTree.EnableCombatTree(),
-            ],
-        )
-
-    return BT.Subtree('Cross One By One (current heroes)', _cross)
 
 
 def _as_model_ids(model_id: ModelIds) -> tuple[int, ...]:
