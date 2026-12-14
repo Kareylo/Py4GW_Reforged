@@ -1,1 +1,1 @@
-"""Single-account BottingTree dungeon farmer: shared steps plus one module per dungeon."""
+"""Single-account BottingTree dungeon bots: shared steps and widget runner, plus one module per dungeon."""

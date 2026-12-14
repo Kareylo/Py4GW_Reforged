@@ -1,4 +1,4 @@
-"""Data model shared by the Dungeon Farmer widget and its dungeon definitions."""
+"""Data model shared by the dungeon bots and their dungeon definitions."""
 
 from __future__ import annotations
 
@@ -74,7 +74,7 @@ class Options:
 
 @dataclass
 class RunStats:
-    """Session statistics for the selected dungeon."""
+    """Session statistics of one dungeon bot."""
 
     successes: int = 0
     failures: int = 0
