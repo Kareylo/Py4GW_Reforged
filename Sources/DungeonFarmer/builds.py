@@ -15,7 +15,7 @@ PLAYER_TEMPLATES = {
     'Dervish': 'OgijIyrM7Q7iXTlTVTtl0gMT8XA',
 }
 
-# Frostmaw's Burrows and Heart of the Shiverpeaks.
+# Heart of the Shiverpeaks.
 SHIVERPEAKS_PLAYER_TEMPLATES = {
     'Warrior': 'OQgjENVsIT7iXTlTVT3k0gMTcFA',
     'Ranger': 'OggicxiMtLeNVOVNdTOAyMVcAA',
