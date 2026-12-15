@@ -22,8 +22,10 @@ def _load(name: str) -> Any:
         return importlib.import_module(f"{PACKAGE}.{name}")
 
 
-manager_module = _load("manager")
+# Registered again because `_load` drops it: with a copy of its own, the manager would miss the changes made here.
 model = _load("model")
+sys.modules[f"{PACKAGE}.model"] = model
+manager_module = _load("manager")
 widget_runtime = _load("widget_runtime")
 
 
@@ -138,7 +140,7 @@ class LaunchBarBindingTests(unittest.TestCase):
 
 
 class WindowButtonTests(unittest.TestCase):
-    """A BottingTree bot placed on a launch bar by hand gets a show/hide tile, like one added from the Widget Manager."""
+    """A tile bound now replaces a bot's floating icon; tiles saved before stay as the user set them up."""
 
     BOT = "Bots/MyBot.py"
 
@@ -156,34 +158,49 @@ class WindowButtonTests(unittest.TestCase):
         tile.widget_id = widget_id
         return tile
 
-    def _widgets(self, *needing: str) -> None:
-        self.runtime.list_widgets.return_value = [
-            MagicMock(id=widget_id, needs_window_button=True) for widget_id in needing
-        ]
+    def _assign(self, widget_id: str) -> Any:
+        tile = self.manual.add_tile()
+        self.manager.start_assign(self.manual.id, tile.id, "widget")
+        self.manager.assign_widget(widget_id)
+        return tile
 
-    def test_manual_tile_of_a_bot_becomes_a_show_hide_tile(self) -> None:
-        bot_tile = self._place(self.manual, self.BOT)
-        other_tile = self._place(self.manual, "Other.py")
-        self._widgets(self.BOT)
+    def test_new_tile_starts_and_stops_and_replaces_the_icon(self) -> None:
+        tile = self._assign(self.BOT)
 
         self.manager._sync_window_buttons()
 
-        self.assertTrue(bot_tile.toggles_window)
-        self.assertFalse(other_tile.toggles_window)
+        self.assertFalse(tile.toggles_window)
         self.runtime.set_window_buttons.assert_called_with({self.BOT})
+        self.assertTrue(model.Tile.from_dict(tile.to_dict()).replaces_icon, "lost after a restart")
+
+    def test_tile_saved_by_an_older_version_leaves_the_icon(self) -> None:
+        saved = self._place(self.manual, self.BOT).to_dict()
+        del saved["replaces_icon"], saved["toggles_window"]
+        self.manual.tiles[0] = model.Tile.from_dict(saved)
+        before = self.manual.to_dict()
+
+        self.manager._sync_window_buttons()
+
+        self.assertEqual(self.manual.to_dict(), before)
+        self.runtime.set_window_buttons.assert_called_with(set())
+
+    def test_switching_the_click_keeps_the_icon_replaced(self) -> None:
+        tile = self._assign(self.BOT)
+        for toggles_window in (True, False):
+            tile.toggles_window = toggles_window
+            self.manager._sync_window_buttons()
+            self.runtime.set_window_buttons.assert_called_with({self.BOT})
 
     def test_preset_bar_tiles_are_left_alone(self) -> None:
         tile = self._place(self.preset, self.BOT)
-        self._widgets(self.BOT)
 
         self.manager._sync_window_buttons()
 
         self.assertFalse(tile.toggles_window)
         self.runtime.set_window_buttons.assert_called_with(set())
 
-    def test_conversion_does_not_rerun_on_the_next_frame(self) -> None:
+    def test_sync_does_not_rerun_on_the_next_frame(self) -> None:
         self._place(self.manual, self.BOT)
-        self._widgets(self.BOT)
         self.manager._sync_window_buttons()
         self.runtime.set_window_buttons.reset_mock()
 
@@ -237,6 +254,17 @@ class WindowHidingTests(unittest.TestCase):
 
         self.handler.enable_widget.assert_called_once_with("plain")
         self.assertFalse(stopped.windows_hidden)
+
+    def test_start_stop_tile_shows_a_hidden_window_before_stopping(self) -> None:
+        running = FakeWidget(enabled=True, hidden=True)
+        self.handler.widgets = {"Bot.py": running}
+
+        self.runtime.show_or_toggle("Bot.py")
+        self.assertFalse(running.windows_hidden)
+        self.handler._request_disable_widget.assert_not_called()
+
+        self.runtime.show_or_toggle("Bot.py")
+        self.handler._request_disable_widget.assert_called_once_with(running)
 
     def test_toggle_window_hides_then_shows_a_running_widget(self) -> None:
         running = FakeWidget(enabled=True)

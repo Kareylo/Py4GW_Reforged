@@ -346,8 +346,7 @@ class Widget:
     ini_path: str = ""            # "Widgets/folder"
     ini_filename: str = ""        # "script_name.ini"
         
-    has_window_button: bool = field(default=False, init=False)  # a launch bar tile hides/shows its windows
-    needs_window_button: bool = field(default=False, init=False)  # its windows have no other way back (BottingTree)
+    has_window_button: bool = field(default=False, init=False)  # a launch bar tile can bring back its hidden windows
 
     # Extracted callbacks (will be populated in __post_init__)
     main: Optional[Callable] = field(default=None, init=False)
@@ -398,18 +397,12 @@ class Widget:
 
         Saved with the widget's enabled state, so a game restart keeps it hidden. Enabling the
         widget again shows its windows, and the launch bar shows those of any widget left
-        without a show/hide tile, so a widget never stays invisible with no button to bring it back.
+        without a tile to show them, so a widget never stays invisible with no button to bring it back.
         """
         if self.__windows_hidden != hidden:
             self.__windows_hidden = hidden
             _bump_widgets_revision()
         get_widget_handler().save_windows_hidden(self, hidden)
-
-    def request_window_button(self) -> None:
-        """Ask for a launch bar show/hide tile: every tile of this widget on a manual bar becomes one."""
-        if not self.needs_window_button:
-            self.needs_window_button = True
-            _bump_widgets_revision()
 
     def load_module(self) -> bool:
         """Load the module if not already loaded"""
@@ -824,7 +817,9 @@ class WidgetHandler:
         return _widgets_revision
 
     def _set_widget_state(self, name: str, state: bool):
-        widget = self._get_widget_by_plain_name(name)
+        # Full id first, plain name as the fallback: two widgets can share a file
+        # name in different folders, and the plain name cannot tell them apart.
+        widget = self.get_widget_info(name)
         if not widget:
             PySystem.Console.Log("WidgetHandler", f"Widget '{name}' not found", PySystem.Console.MessageType.Warning)
             return
